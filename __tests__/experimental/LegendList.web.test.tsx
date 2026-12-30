@@ -822,6 +822,45 @@ test("drives a wrapper's custom scroll host and position view through the DOM", 
     expect(scrolls).toEqual([500]);
 });
 
+test("keeps native-only props off its own element and passes them to a custom host", () => {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), { clientHeight: 200, scrollTop: 0 });
+    const content = mockListContent();
+    const shared = { "aria-label": "Messages", "data-kind": "chat", id: "chat" };
+    const native = { bounces: false, contentInset: { top: 10 }, keyboardShouldPersistTaps: "handled", nativeID: "n" };
+    // Code shared with React Native passes these at runtime. The public web types omit some of them.
+    const List = LegendList as unknown as React.ComponentType<Record<string, unknown>>;
+    const list = (props?: Record<string, unknown>) => (
+        <List data={[1, 2, 3]} estimatedItemSize={50} renderItem={() => null} {...shared} {...native} {...props} />
+    );
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container") ? content : host,
+            });
+        });
+        const root = tree.root.findByProps({ id: "chat", tabIndex: 0 });
+        // React warns about an unknown name even when its value is undefined.
+        expect(
+            Object.keys(root.props)
+                .filter((name) => !/^(children|className|ref|style)$/.test(name))
+                .sort(),
+        ).toEqual(["aria-label", "data-kind", "data-testid", "id", "tabIndex"]);
+        const received: Record<string, unknown>[] = [];
+        const renderScrollComponent = ({ ref: hostRef, children: rows, ...props }: Record<string, any>) => {
+            received.push(props);
+            return <main ref={hostRef}>{rows}</main>;
+        };
+        act(() => tree.update(list({ renderScrollComponent })));
+        expect(received.at(-1)).toMatchObject({ ...shared, ...native });
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
+
 test("a 300-row feed sweep renders each row once and a reaction updates one row with separators", () => {
     const host = Object.assign(new EventTarget(), {
         clientHeight: 500,
