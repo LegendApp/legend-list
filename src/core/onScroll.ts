@@ -11,6 +11,7 @@ import { Platform } from "@/platform/Platform";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "@/platform/platform-types";
 import { isScreenReaderEnabled } from "@/platform/screenReader";
 import { peek$, type StateContext } from "@/state/state";
+import { prepareReachedEdgeForNextUserScroll } from "@/utils/edgeReachedGate";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
 
@@ -206,6 +207,22 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         ctx,
         !hadPreservedEndAnchorCorrection && Math.abs(newScroll - previousScroll) > 1,
     );
+
+    if (Platform.OS !== "web") {
+        if (state.edgeReachedGate === "closed" && !state.isDragging) {
+            state.scheduledWork.timeout(
+                () => {
+                    if (!state.isDragging && state.edgeReachedGate === "closed") {
+                        prepareReachedEdgeForNextUserScroll(ctx);
+                    }
+                },
+                200,
+                "nativeScrollEndReachedEdge",
+            );
+        } else {
+            state.scheduledWork.cancel("nativeScrollEndReachedEdge");
+        }
+    }
 
     if (state.scrollingTo) {
         checkFinishedScroll(ctx);

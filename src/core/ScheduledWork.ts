@@ -16,6 +16,7 @@ export type ScheduledWorkKey =
     | "maintainScrollAtEnd"
     | "mvcpAutoscrollToStart"
     | "mvcpRecalculate"
+    | "nativeScrollEndReachedEdge"
     | "nativeScrollToStart"
     | "platformScrollCompletion"
     | "scrollTargetRetarget"
