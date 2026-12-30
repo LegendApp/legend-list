@@ -249,7 +249,7 @@ bool hasPresentedOffset(UIScrollView *scroll, CGFloat y) {
 
 @interface LegendListSynchronousScroll : RCTViewComponentView <RCTMountingTransactionObserving, UIScrollViewDelegate>
 - (void)applyInteractiveOffset:(CGPoint)offset withSetter:(void (^)(void))setter;
-- (void)applyProgrammaticOffsetFrom:(CGFloat)start withSetter:(void (^)(void))apply;
+- (void)applyProgrammaticOffset:(CGFloat)target animated:(BOOL)animated withSetter:(void (^)(void))apply;
 @end
 
 namespace {
@@ -300,8 +300,7 @@ Class gatedScrollClass(Class base) {
             imp_implementationWithBlock(^(UIScrollView *scroll, CGPoint offset, BOOL animated) {
                 LegendListSynchronousScroll *controller = controllerForScroll(scroll);
                 if (controller) {
-                    const CGFloat start = animated ? scroll.contentOffset.y : offset.y;
-                    [controller applyProgrammaticOffsetFrom:start withSetter:^{
+                    [controller applyProgrammaticOffset:offset.y animated:animated withSetter:^{
                         setAnimated(scroll, animatedSelector, offset, animated);
                     }];
                 } else {
@@ -358,6 +357,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     BOOL _applyingOffset;
     BOOL _limitCoastStep;
     BOOL _hasCoveredViewport;
+    CGRect _jumpViewport;
     LegendListScrollTouchObserver *_touchObserver;
     legendlist::CoastPacing _coast;
     NSTimer *_prepareTimer;
@@ -510,6 +510,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _scroll = nil;
     _limitCoastStep = NO;
     _hasCoveredViewport = NO;
+    _jumpViewport = CGRectZero;
 }
 
 // A Fabric transaction can finish before the scroll delegate attaches to a window.
@@ -700,6 +701,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
     [self cancelMotion];
     _hasCoveredViewport = NO;
+    _jumpViewport = CGRectZero;
 }
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)scroll willDecelerate:(BOOL)decelerate {
@@ -717,12 +719,29 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _limitCoastStep = NO;
 }
 
-- (void)applyProgrammaticOffsetFrom:(CGFloat)start withSetter:(void (^)(void))apply {
+- (void)applyProgrammaticOffset:(CGFloat)target animated:(BOOL)animated withSetter:(void (^)(void))apply {
     if (!_applyingOffset && (!_mounting || _sourceAnchor)) [self cancelMotion];
-    // A long animation jumps to its prepared start first. A header can collapse during
-    // that jump, so check coverage before UIKit resizes the viewport.
-    if (!_applyingOffset && !_mounting && !_hasCoveredViewport && [self hasCurrentScroll:_scroll]) {
-        _hasCoveredViewport = coversViewport([self rows], _scroll, start);
+    UIScrollView *scroll = _scroll;
+    if (!_applyingOffset && !_mounting && [self hasCurrentScroll:scroll]) {
+        const CGRect bounds = scroll.bounds;
+        const CGFloat start = animated ? bounds.origin.y : target;
+        if (!_hasCoveredViewport) _hasCoveredViewport = coversViewport([self rows], scroll, start);
+
+        // A long glide starts with an instant jump. A collapsing header can grow
+        // the viewport between those commands, before UIKit presents the jump.
+        const CGRect jump = _jumpViewport;
+        _jumpViewport = CGRectZero;
+        if (!animated && target > bounds.origin.y + bounds.size.height) {
+            _jumpViewport = CGRectMake(bounds.origin.x, target, bounds.size.width, bounds.size.height);
+        } else if (animated && target > start && jump.size.width == bounds.size.width &&
+                   jump.size.height < bounds.size.height && sameOffsetPixel(scroll, jump.origin.y, start)) {
+            const auto &coverage = [self rows];
+            if (!coversViewport(coverage, scroll, start)) {
+                const CGFloat y = legendlist::resizedJumpStart(coverage.rows, start, jump.size.height,
+                                                               bounds.size.height, scroll.window.screen.scale);
+                if (y < start && isWithinScrollBounds(scroll, y)) [self applyCoveredOffset:y];
+            }
+        }
     }
     BOOL wasApplying = _applyingOffset;
     _applyingOffset = YES;

@@ -73,7 +73,22 @@ static void testAnimatedJumpResize() {
     assert(coversRows(rows, start, start + 600, 0, false));
     assert(!coversRows(rows, start, start + 664, 0, false));
     assert(!coversRows(rows, 1232, 1232 + 664, 0, false));
+    using legendlist::resizedJumpStart;
+    // The real mounted edge is one point beyond the nominal fixed row.
+    rows.back().end = 1873;
+    assert(resizedJumpStart(rows, start, 600, 664, 3) == 1209);
+    assert(resizedJumpStart(rows, start, 600, 600, 3) == start);
+    assert(resizedJumpStart(rows, start, 600, 640, 3) == start);
+    assert(resizedJumpStart(rows, start, 600, 580, 3) == start);
+    rows.back().end = 1872.9;
+    assert(resizedJumpStart(rows, start, 600, 664, 2) == 1208.5);
+    rows.back().end = 1872;
+    // A distant retained row cannot bridge a gap at the new top.
+    auto sparse = rows;
+    sparse.erase(sparse.begin() + 15);
+    assert(resizedJumpStart(sparse, start, 600, 664, 3) == start);
     append(25);
+    assert(resizedJumpStart(rows, start, 600, 664, 3) == start);
     assert(coversRows(rows, 1232, 1232 + 664, 0, false));
 }
 

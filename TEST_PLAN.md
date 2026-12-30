@@ -17,7 +17,7 @@ On iOS 17.4 or later, use a fresh vertical list with recycling, 72-point rows, a
 
 1. From offset zero, call `scrollToOffset({ offset: 3024, animated: true })`. The long scroll first jumps to 1224, three viewports before the target.
 2. Delay the first recycled render at index 25 or later by 220 ms. Use a one-shot delay inside row render. A timer can fire after the next rows have already mounted.
-3. Inspect the recording frame by frame. With rows through index 24 mounted, the jump is covered before the resize. The first animation frame must hold that position if the taller viewport exceeds the mounted rows. Verify that scrolling resumes and reaches 3024 once the destination is covered.
+3. Inspect the recording frame by frame. With rows through index 24 mounted, the jump is covered before the resize. Check both edges during the hold. If the final mounted row ends at 1873, the 664-point viewport should start at 1209 before the first visible frame. If the next row is ready, the original start should remain unchanged. Verify that scrolling resumes and reaches 3024 once the destination is covered.
 4. Remount before repeating without the delay. Later scrolls can reuse extra rows and miss this regression.
 
 ## Phase 1: Core Utilities Testing (High Priority)
