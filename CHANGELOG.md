@@ -35,6 +35,7 @@
 - Fix: On iOS, a short jump or a drag between jumps no longer makes the next jump finish early.
 - Fix: The synchronous scroll adapter 0.2.3 keeps pending Android jumps when content shrinks and waits for overlapping rows to settle before scrolling on iOS. Rebuild the native app after updating the adapter.
 - Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
+- Fix: On iOS, `contentInsetAdjustmentBehavior` reaches the native scroll view again. It still defaults to `"never"`.
 - Fix: Touches beside a sticky header on native reach the rows underneath.
 - Fix: Rows on screen stay in place when `getFixedItemSize` or `extraData` changes the heights above them. Lists with a `dataSource` no longer shift when a parent renders again with an inline `getFixedItemSize`.
 - Fix: On iOS, scroll methods can reach the start under a translucent bar when the scroll view sets `scrollToOverflowEnabled` and UIKit adds the inset. See [native top insets](README.md#native-scroll-offsets-and-top-insets).
