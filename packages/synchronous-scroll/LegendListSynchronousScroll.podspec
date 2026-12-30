@@ -14,5 +14,6 @@ Pod::Spec.new do |s|
   s.osx.deployment_target = "14.0"
   s.ios.source_files = "ios/**/*.{h,mm}"
   s.osx.source_files = "macos/**/*.{h,mm}"
+  s.osx.preserve_paths = "macos/**/*.inc"
   install_modules_dependencies(s)
 end
