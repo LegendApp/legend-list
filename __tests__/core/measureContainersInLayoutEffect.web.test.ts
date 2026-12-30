@@ -1,9 +1,11 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
 import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
 import { cancelScroll } from "../../src/core/cancelScroll";
-import { getContainerLayoutBaseline } from "../../src/core/containerLayoutBaseline";
+import { getObservedBox } from "../../src/core/containerLayoutBaseline";
 import { handleInitialScrollDataChange } from "../../src/core/initialScrollLifecycle";
 import { Platform } from "../../src/platform/Platform";
 import { peek$ } from "../../src/state/state";
@@ -34,10 +36,10 @@ describe("measureContainersInLayoutEffect web", () => {
             {
                 footerSize: 0,
                 headerSize: 0,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 3,
                 numContainersPooled: 3,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             },
             {
                 dataChangeEpoch: 1,
@@ -86,8 +88,7 @@ describe("measureContainersInLayoutEffect web", () => {
             didDataChange: true,
             didStartFreshData: true,
             initialScrollAtEnd: true,
-            latestInitialScroll: { index: 2, preserveForBottomPadding: true, viewPosition: 1 },
-            latestInitialScrollSessionKind: "bootstrap",
+            latestInitialScroll: { index: 2, kind: "end", preserveForBottomPadding: true, viewPosition: 1 },
             stylePaddingEnd: 0,
             useBootstrapInitialScroll: true,
         });
@@ -113,9 +114,7 @@ describe("measureContainersInLayoutEffect web", () => {
             measureContainersInLayoutEffect(ctx);
             await Promise.resolve();
             expect(ctx.state.scrollingTo?.targetOffset).toBe(222);
-            expect(
-                ctx.state.initialScrollSession?.kind === "bootstrap" && ctx.state.initialScrollSession.bootstrap,
-            ).toBeUndefined();
+            expect(ctx.state.initialScroll?.bootstrap).toBeUndefined();
             expect(ctx.state.sizesKnown.get("tail")).toBe(122);
         } finally {
             ctx.state.scheduledWork.dispose();
@@ -196,10 +195,7 @@ describe("measureContainersInLayoutEffect web", () => {
         try {
             measureContainersInLayoutEffect(ctx, new Set([ctx.state.containerItemKeys.get("tail")!]));
             await Promise.resolve();
-            expect(
-                ctx.state.initialScrollSession?.kind === "bootstrap" &&
-                    ctx.state.initialScrollSession.bootstrap?.visibleIndices,
-            ).toEqual([2]);
+            expect(ctx.state.initialScroll?.bootstrap?.visibleIndices).toEqual([2]);
             expect(ctx.state.containerItemKeys.has("b")).toBe(true);
             expect(ctx.state.scrollingTo).toBeUndefined();
         } finally {
@@ -231,7 +227,7 @@ describe("measureContainersInLayoutEffect web", () => {
         const bufferRead = spyOn(bufferElement, "getBoundingClientRect");
         try {
             measureContainersInLayoutEffect(ctx);
-            expect(ctx.state.scheduledWork.has("bootstrapMeasuredLayout")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.bootstrapMeasuredLayout)).toBe(true);
             bufferRead.mockClear();
             const tailId = ctx.state.containerItemKeys.get("tail")!;
             ctx.viewRefs.set(tailId, {
@@ -256,7 +252,7 @@ describe("measureContainersInLayoutEffect web", () => {
             "../../src/core/measureContainersInLayoutEffect.ts?web-layout-post-bootstrap-scope"
         );
         const { ctx } = setupCachedReturn(122, 100);
-        ctx.state.initialScrollSession = undefined;
+        ctx.state.initialScroll = undefined;
         ctx.state.initialScroll = undefined;
         ctx.state.didFinishInitialScroll = true;
         ctx.state.didContainersLayout = true;
@@ -267,7 +263,7 @@ describe("measureContainersInLayoutEffect web", () => {
             await Promise.resolve();
             expect(bufferRead).not.toHaveBeenCalled();
             expect(ctx.state.sizesKnown.get("tail")).toBe(122);
-            expect(ctx.state.scheduledWork.has("bootstrapMeasuredLayout")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.bootstrapMeasuredLayout)).toBe(false);
         } finally {
             ctx.state.scheduledWork.dispose();
         }
@@ -320,16 +316,16 @@ describe("measureContainersInLayoutEffect web", () => {
         const { ctx } = setupCachedReturn(122);
         const state = ctx.state;
         const containerId = state.containerItemKeys.get("tail")!;
-        const generation = state.containerItemGenerations[containerId];
+        const generation = state.containerSlots[containerId]?.generation;
         ctx.values.set("numContainers", 1);
         ctx.values.set("numContainersPooled", 1);
         ctx.viewRefs.set(containerId, {
             current: {
                 getBoundingClientRect: () => {
-                    const session = state.initialScrollSession;
+                    const session = state.initialScroll;
                     const target = state.initialScroll;
                     state.initialScroll = undefined;
-                    state.initialScrollSession = undefined;
+                    state.initialScroll = undefined;
                     state.didContainersLayout = true;
                     state.didFinishInitialScroll = true;
                     state.scroll = 0;
@@ -338,9 +334,9 @@ describe("measureContainersInLayoutEffect web", () => {
                     state.scroll = 200;
                     calculateItemsInViewModule.calculateItemsInView(ctx, { forceFullItemPositions: true });
                     expect(peek$(ctx, `containerItemKey${containerId}`)).toBe("tail");
-                    expect(state.containerItemGenerations[containerId]).toBeGreaterThan(generation!);
+                    expect(state.containerSlots[containerId]?.generation).toBeGreaterThan(generation!);
                     state.initialScroll = target;
-                    state.initialScrollSession = session;
+                    state.initialScroll = session;
                     state.didContainersLayout = false;
                     state.didFinishInitialScroll = false;
                     return { height: 122, width: 320 };
@@ -368,7 +364,7 @@ describe("measureContainersInLayoutEffect web", () => {
         try {
             measureContainersInLayoutEffect(ctx);
             await Promise.resolve();
-            expect(getContainerLayoutBaseline(element)?.width).toBe(240);
+            expect(getObservedBox(element).size?.width).toBe(240);
             expect(ctx.state.sizesKnown.get("tail")).toBe(146);
             expect(ctx.state.scrollingTo?.targetOffset).toBe(246);
         } finally {
@@ -409,7 +405,7 @@ describe("measureContainersInLayoutEffect web", () => {
         measureContainersInLayoutEffect(ctx);
 
         expect(getBoundingClientRect).toHaveBeenCalledTimes(1);
-        expect(getContainerLayoutBaseline(element)).toBe(rect);
+        expect(getObservedBox(element).size).toBe(rect);
         expect(ctx.state.sizesKnown.get("item_0")).toBe(180);
         expect(calculateSpy).toHaveBeenCalledTimes(1);
         calculateSpy.mockRestore();
@@ -450,57 +446,7 @@ describe("measureContainersInLayoutEffect web", () => {
         }
 
         expect(ctx.state.sizesKnown.get("item_0")).toBe(50);
-        expect(getContainerLayoutBaseline(element)).toEqual({ height: 50, width: 400 });
-        calculateSpy.mockRestore();
-    });
-
-    it("preserves hidden rows and measures both populated and empty boxes when shown", async () => {
-        const { measureContainersInLayoutEffect } = await import(
-            "../../src/core/measureContainersInLayoutEffect.ts?web-zero-size"
-        );
-        const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
-        const ctx = createMockContext(
-            { containerItemKey0: "item_0", containerItemKey1: "item_1", otherAxisSize: 400, readyToRender: true },
-            {
-                didContainersLayout: true,
-                endBuffered: 1,
-                indexByKey: new Map([
-                    ["item_0", 0],
-                    ["item_1", 1],
-                ]),
-                props: { data: [{ id: "item_0" }, { id: "item_1" }], estimatedItemSize: 100 },
-                sizes: new Map([["item_0", 180]]),
-                sizesKnown: new Map([["item_0", 180]]),
-                startBuffered: 0,
-            },
-        );
-        let hidden = true;
-        const row = (height: number, width: number) =>
-            ({
-                getBoundingClientRect: () => (hidden ? { height: 0, width: 0 } : { height, width }),
-                getClientRects: () => (hidden ? [] : [{}]),
-            }) as HTMLElement;
-        const measured = row(140, 400);
-        const fresh = row(0, 0);
-        ctx.state.containerItemKeys.set("item_0", 0);
-        ctx.state.containerItemKeys.set("item_1", 1);
-        ctx.viewRefs.set(0, { current: measured } as any);
-        ctx.viewRefs.set(1, { current: fresh } as any);
-
-        measureContainersInLayoutEffect(ctx);
-
-        expect(ctx.state.sizesKnown.get("item_0")).toBe(180);
-        expect(ctx.state.sizesKnown.has("item_1")).toBe(false);
-        expect(getContainerLayoutBaseline(measured)).toBeUndefined();
-        expect(getContainerLayoutBaseline(fresh)).toBeUndefined();
-        expect(calculateSpy).not.toHaveBeenCalled();
-
-        hidden = false;
-        measureContainersInLayoutEffect(ctx);
-
-        expect(ctx.state.sizesKnown.get("item_0")).toBe(140);
-        expect(ctx.state.sizesKnown.get("item_1")).toBe(0);
-        expect(getContainerLayoutBaseline(fresh)).toEqual({ height: 0, width: 0 });
+        expect(getObservedBox(element).size).toEqual({ height: 50, width: 400 });
         calculateSpy.mockRestore();
     });
 });

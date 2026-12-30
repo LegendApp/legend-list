@@ -5,12 +5,11 @@ import * as React from "react";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
-import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
-import { useStableRenderComponent } from "../../src/hooks/useStableRenderComponent";
 import { peek$, useArr$, useStateContext } from "../../src/state/state";
 import { typedMemo } from "../../src/types.internal";
 import { getComponent } from "../../src/utils/getComponent";
+import { Platform } from "../__mocks__/react-native";
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
 import TestRenderer, { act } from "../helpers/testRenderer";
 
@@ -21,7 +20,7 @@ const LegendListMock = React.forwardRef(function LegendListStub(props: any, ref:
     lastLegendListProps = props;
     legendListRenders++;
     // Attaching the ref triggers AnimatedLegendList's mount-time setLegendList, like the real list.
-    React.useImperativeHandle(ref, () => ({}), []);
+    React.useImperativeHandle(ref, () => ({ getState: () => ({ scroll: 21.714 }) }), []);
     return null;
 });
 
@@ -49,13 +48,11 @@ const registerLegendListModuleMock = () =>
         internal: {
             getComponent,
             getStickyPushLimit,
-            IsNewArchitecture,
             POSITION_OUT_OF_VIEW,
             peek$,
             typedMemo,
             useArr$,
             useCombinedRef,
-            useStableRenderComponent,
             useStateContext,
         },
         LegendList: LegendListMock,
@@ -69,6 +66,41 @@ beforeEach(() => {
 });
 
 describe("AnimatedLegendList worklet event handlers", () => {
+    it.each(["android", "ios"] as const)("leaves momentum delivery to native worklets on %s", async (os) => {
+        const original = Platform.OS;
+        Platform.OS = os;
+        try {
+            const { AnimatedLegendList } = await import("../../src/integrations/reanimated?worklet-offset-handoff");
+            const props = {
+                data: ["a"],
+                onScroll: {
+                    workletEventHandler: { eventNames: ["onScroll", "onMomentumScrollBegin", "onMomentumScrollEnd"] },
+                } as any,
+                renderItem: () => null,
+            };
+            let renderer: any;
+            for (const scrollOffset of [{ value: -1 }, { value: -2 }, undefined]) {
+                act(() => {
+                    const element = (
+                        <AnimatedLegendList
+                            {...props}
+                            sharedValues={scrollOffset && { scrollOffset: scrollOffset as any }}
+                        />
+                    );
+                    if (renderer) renderer.update(element);
+                    else renderer = TestRenderer.create(element);
+                });
+                expect(lastLegendListProps.onMomentumScrollBegin).toBeUndefined();
+                expect(lastLegendListProps.onMomentumScrollEnd).toBeUndefined();
+                expect(lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset).toBe(scrollOffset);
+                if (scrollOffset) expect(scrollOffset.value).toBe(21.714);
+            }
+            act(() => renderer.unmount());
+        } finally {
+            Platform.OS = original;
+        }
+    });
+
     it("does not forward Reanimated's placeholder listeners for native worklet handlers to LegendList", async () => {
         const { AnimatedLegendList } = await import("../../src/integrations/reanimated?worklet-events-native");
         const onMomentumScrollEnd = () => {};

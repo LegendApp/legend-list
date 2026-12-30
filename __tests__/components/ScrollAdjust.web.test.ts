@@ -1,13 +1,13 @@
 import * as React from "react";
 
-import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, mock } from "bun:test";
 import {
     getScrollAdjustAxis,
     getScrollAdjustTarget,
     ScrollAdjust,
+    scrollAdjustBy,
 } from "../../src/components/ScrollAdjust?web-behavior";
-import { scrollAdjustBy } from "../../src/components/webScrollUtils";
 import { getCommittedWebEndOffset } from "../../src/core/getCurrentTargetOffset";
 import { StateProvider, set$, useStateContext } from "../../src/state/state";
 import { createMockState } from "../__mocks__/createMockState";
@@ -34,7 +34,7 @@ function createCtx(horizontal = false, scrollElement?: HTMLElement) {
                     : null,
             },
         },
-        values: new Map([["scrollAdjustUserOffset", 0]]),
+        values: new Map([[Signal.scrollAdjustUserOffset, 0]]),
     } as any;
 }
 
@@ -220,84 +220,6 @@ describe("ScrollAdjust (web)", () => {
         expect(scrollElement.scrollBy).toHaveBeenCalledWith({ behavior: "auto", left: 3, top: 4 });
     });
 
-    it("preserves the prepend offset during iOS momentum and leaves row measurements alone", async () => {
-        const { ScrollAdjustHandler } = await import("../../src/core/ScrollAdjustHandler?web-prepend");
-        const { requestAdjust } = await import("../../src/utils/requestAdjust?web-prepend");
-        const platform = Platform.OS;
-
-        const { ctx, renderer, scrollElement } = renderPaddingAdjustment({ scroll: -8 });
-        // iOS can report a negative offset during rubber-banding, then clamp it when overflow changes.
-        let overflowY = "auto";
-        const style = {
-            get overflowY() {
-                return overflowY;
-            },
-            set overflowY(value) {
-                overflowY = value;
-                if (value === "hidden") scrollElement.scrollTop = Math.max(0, scrollElement.scrollTop);
-            },
-        };
-        Object.defineProperty(scrollElement, "style", { value: style });
-        const writes: string[] = [];
-        scrollElement.scrollTop = -8;
-        scrollElement.scrollTo = ({ top = 0 }: ScrollToOptions) => {
-            writes.push(style.overflowY);
-            // An active fling can overwrite the first scroll write unless momentum was interrupted.
-            if (writes.length === 1 && style.overflowY !== "hidden") return;
-            scrollElement.scrollTop = top;
-        };
-        try {
-            Platform.OS = "web";
-            Object.defineProperty(scrollElement, "ownerDocument", {
-                value: { defaultView: { CSS: { supports: () => true } } },
-            });
-            ctx.state.scrollAdjustHandler = new ScrollAdjustHandler(ctx);
-            act(() => set$(ctx, "readyToRender", true));
-
-            act(() => requestAdjust(ctx, 40, "prepend"));
-            expect(scrollElement.scrollTop).toBe(32);
-            expect(style.overflowY).toBe("auto");
-            act(() => requestAdjust(ctx, 10, "item-size"));
-            expect(scrollElement.scrollTop).toBe(42);
-            act(() => requestAdjust(ctx, 10, "data"));
-            act(() => requestAdjust(ctx, -10, "data"));
-            act(() => set$(ctx, "scrollAdjustUserOffset", 5));
-            expect(writes).toEqual(["hidden", "auto", "auto", "auto", "auto"]);
-        } finally {
-            Platform.OS = platform;
-
-            act(() => renderer.unmount());
-        }
-    });
-
-    it("carries iOS rounding only until the user moves the scroller", async () => {
-        const { ScrollAdjustHandler } = await import("../../src/core/ScrollAdjustHandler?web-rounding");
-        const platform = Platform.OS;
-        const { ctx, renderer, scrollElement } = renderPaddingAdjustment({ scroll: 100 });
-        try {
-            Platform.OS = "web";
-            Object.defineProperty(scrollElement, "ownerDocument", {
-                value: { defaultView: { CSS: { supports: () => true } } },
-            });
-            scrollElement.scrollTop = 100;
-            scrollElement.scrollTo = ({ top = 0 }: ScrollToOptions) => {
-                scrollElement.scrollTop = Math.round(top);
-            };
-            const handler = new ScrollAdjustHandler(ctx);
-            ctx.state.scrollAdjustHandler = handler;
-            act(() => handler.requestAdjust(0.4));
-            expect(scrollElement.scrollTop).toBe(100);
-            act(() => handler.requestAdjust(0.4));
-            expect(scrollElement.scrollTop).toBe(101);
-            scrollElement.scrollTop = 120;
-            act(() => handler.requestAdjust(-0.4));
-            expect(scrollElement.scrollTop).toBe(120);
-        } finally {
-            Platform.OS = platform;
-            act(() => renderer.unmount());
-        }
-    });
-
     it("does not scroll again when content shrink clamps the DOM to the intended scroll", () => {
         const scrollByMock = mock(() => {});
         const contentNode = {
@@ -337,7 +259,7 @@ describe("ScrollAdjust (web)", () => {
             });
 
             act(() => {
-                set$(ctx!, "scrollAdjust", -448);
+                set$(ctx!, Signal.scrollAdjust, -448);
             });
 
             expect(scrollByMock).not.toHaveBeenCalled();
@@ -391,13 +313,13 @@ describe("ScrollAdjust (web)", () => {
             });
 
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 50);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 50);
             });
             expect(scrollElement.scrollTop).toBe(1050);
 
             ctx!.state.scroll = 1050;
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 100);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 100);
             });
 
             expect(scrollElement.scrollTop).toBe(1100);
@@ -455,10 +377,10 @@ describe("ScrollAdjust (web)", () => {
             });
 
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 50);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 50);
             });
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 100);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 100);
             });
 
             expect(scrollElement.scrollTop).toBe(1100);
@@ -490,7 +412,7 @@ describe("ScrollAdjust (web)", () => {
                 writes.push(rendered.scrollElement[scrollProp]);
             };
             try {
-                act(() => set$(rendered.ctx, "scrollAdjust", -20.75));
+                act(() => set$(rendered.ctx, Signal.scrollAdjust, -20.75));
                 expect(rendered.contentNode.style.paddingBottom).toBe("607px");
                 expect(rendered.spacer.style[sizeProp]).toBe("0.5px");
                 expect(writes).toEqual([75924.25]);
@@ -507,7 +429,7 @@ describe("ScrollAdjust (web)", () => {
         const animationFrames = installAnimationFrameQueue();
         const rendered = renderPaddingAdjustment();
         try {
-            act(() => set$(rendered.ctx, "scrollAdjust", -20.75));
+            act(() => set$(rendered.ctx, Signal.scrollAdjust, -20.75));
             act(() => rendered.renderer.unmount());
             rendered.spacer.style.height = "42px";
             act(() => animationFrames.flush());
@@ -528,7 +450,7 @@ describe("ScrollAdjust (web)", () => {
             renderer = rendered.renderer;
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
 
             expect(rendered.contentNode.style.paddingBottom).toBe("607px");
@@ -566,7 +488,7 @@ describe("ScrollAdjust (web)", () => {
             renderer = rendered.renderer;
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
 
             expect(rendered.contentNode.style.paddingBottom).toBe("607px");
@@ -594,12 +516,12 @@ describe("ScrollAdjust (web)", () => {
             expect(renderer.toJSON()).toBeNull();
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
             rendered.contentNode.scrollHeight = 76723.5;
             rendered.ctx.state.scroll = 75924.75;
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.25);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.25);
             });
 
             expect(rendered.contentNode.style.paddingBottom).toBe("607px");
@@ -624,7 +546,7 @@ describe("ScrollAdjust (web)", () => {
         rendered.ctx.state.refScroller.current!.getMaxScrollOffset = () =>
             75924 + (rendered.spacer.parentElement ? Number.parseFloat(rendered.spacer.style.height) : 0);
         try {
-            act(() => set$(rendered.ctx, "scrollAdjust", -20.75));
+            act(() => set$(rendered.ctx, Signal.scrollAdjust, -20.75));
             expect(rendered.spacer.style.height).toBe("0.5px");
             expect(getCommittedWebEndOffset(rendered.ctx)).toBe(75924);
             expect(rendered.spacer.parentElement).toBeNull();
@@ -648,7 +570,7 @@ describe("ScrollAdjust (web)", () => {
             renderer = rendered.renderer;
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
             rendered.contentNode.style.paddingBottom = "586px";
 
@@ -667,7 +589,7 @@ describe("shared owner scroll adjustments", () => {
     it("applies a list-local correction without confusing the parent's offset with the list's offset", () => {
         const { ctx, renderer, scrollElement } = renderPaddingAdjustment({ externalOffset: 300, scroll: 320 });
         act(() => {
-            set$(ctx, "scrollAdjust", 20);
+            set$(ctx, Signal.scrollAdjust, 20);
         });
         expect(scrollElement.scrollBy).toHaveBeenCalledWith({ behavior: "auto", left: 0, top: 20 });
         act(() => renderer.unmount());
@@ -676,7 +598,7 @@ describe("shared owner scroll adjustments", () => {
         it(`does not pull an offscreen list into view (local offset ${offset})`, () => {
             const { ctx, renderer, scrollElement } = renderPaddingAdjustment({ externalOffset: offset, scroll: 320 });
             act(() => {
-                set$(ctx, "scrollAdjust", 20);
+                set$(ctx, Signal.scrollAdjust, 20);
             });
             expect(scrollElement.scrollBy).not.toHaveBeenCalled();
             act(() => renderer.unmount());

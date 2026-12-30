@@ -1,21 +1,38 @@
-import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
-import { clampScrollOffset } from "@/core/clampScrollOffset";
+import { clampScrollOffset, getEndTargetOffset, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { getDataLength } from "@/core/IndexedData";
+import { getLayoutOffset } from "@/core/layoutAccessors";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import type { InternalScrollTarget as ActiveScrollTarget, ScrollTarget } from "@/types.internal";
 import { clampScrollIndex } from "@/utils/clampScrollIndex";
 
-type ActiveScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
+// Compare progress with the command we issued, even if measurements have moved the row since.
+export function getIssuedOffset(target: ActiveScrollTarget) {
+    return target.targetOffset ?? target.offset;
+}
+
+export function alignScrollTarget(
+    ctx: StateContext,
+    target: Partial<ScrollTarget>,
+    position: number,
+    index = target.index,
+) {
+    return clampScrollOffset(ctx, calculateOffsetWithOffsetPosition(ctx, position, target, index), target);
+}
 
 export function isEndAlignedLastItemTarget(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
     return (
-        (scrollingTo.isScrollToEnd || scrollingTo.index === ctx.state.props.data.length - 1) &&
+        (scrollingTo.isScrollToEnd || scrollingTo.index === getDataLength(ctx.state) - 1) &&
         scrollingTo.viewPosition === 1
     );
 }
 
 export function isIndexScrollTarget(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
-    return !scrollingTo.isInitialScroll || ctx.state.initialScrollSession?.kind === "bootstrap";
+    return (
+        !scrollingTo.isInitialScroll ||
+        (ctx.state.initialScroll !== undefined && ctx.state.initialScroll.kind !== "offset")
+    );
 }
 
 export function getCommittedWebEndOffset(ctx: StateContext) {
@@ -24,42 +41,32 @@ export function getCommittedWebEndOffset(ctx: StateContext) {
     return ctx.state.refScroller.current?.getMaxScrollOffset?.();
 }
 
-export function getMaintainedWebEndOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
-    // Automatic web end following owns the content end, including geometry that
-    // React committed before the modeled sizes caught up. Initial placement and
-    // explicit item/offset requests retain their measurement-based targets.
+// Dispatch may already have aligned the request (initial placement and browser retries).
+// Subsequent checks follow indexed geometry, while an absolute target keeps its issued offset.
+export function getCurrentTargetOffset(ctx: StateContext, target: ActiveScrollTarget, requested?: number) {
+    const { index, viewOffset = 0, isInitialScroll, isScrollToEnd } = target;
+    if (requested !== undefined && target.precomputedWithViewOffset && !isInitialScroll) return requested;
     if (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         ctx.state.maintainingScrollAtEnd &&
-        !scrollingTo.isInitialScroll &&
-        scrollingTo.clampToContentContainerMinSize &&
-        isEndAlignedLastItemTarget(ctx, scrollingTo)
+        !isInitialScroll &&
+        target.clampToContentContainerMinSize &&
+        isEndAlignedLastItemTarget(ctx, target)
     ) {
-        return getCommittedWebEndOffset(ctx);
+        // React may have committed a larger extent than the model knows about yet.
+        const end = getCommittedWebEndOffset(ctx);
+        if (end !== undefined) return requested !== undefined && !isScrollToEnd ? end : Math.max(0, end - viewOffset);
     }
-}
+    if (isScrollToEnd) return getEndTargetOffset(ctx, viewOffset);
+    if (requested !== undefined) return clampScrollOffset(ctx, requested, target);
+    if (target.kind === "end") return getScrollRangeEnd(ctx);
 
-export function getCurrentTargetOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
-    const committedEnd = getMaintainedWebEndOffset(ctx, scrollingTo);
-    if (committedEnd !== undefined) return committedEnd;
-
-    const index = scrollingTo.isScrollToEnd
-        ? ctx.state.props.data.length - 1
-        : scrollingTo.index === undefined
-          ? undefined
-          : clampScrollIndex(scrollingTo.index, ctx.state.props.data.length);
-    // Index requests, including initial placement at an index, follow measured positions and sizes on every
-    // platform. An initial offset keeps its own completion policy.
-    const followsIndex = isIndexScrollTarget(ctx, scrollingTo);
-    const isRetargetingWebScroll = Platform.OS === "web" && followsIndex;
-    const requestedTargetOffset =
-        index !== undefined &&
-        ctx.state.positions[index] !== undefined &&
-        (followsIndex || isEndAlignedLastItemTarget(ctx, scrollingTo))
-            ? calculateOffsetWithOffsetPosition(ctx, calculateOffsetForIndex(ctx, index), { ...scrollingTo, index })
-            : isRetargetingWebScroll
-              ? calculateOffsetWithOffsetPosition(ctx, scrollingTo.offset, scrollingTo)
-              : (scrollingTo.targetOffset ?? scrollingTo.offset - (scrollingTo.viewOffset || 0));
-
-    return clampScrollOffset(ctx, requestedTargetOffset, scrollingTo);
+    const follows = isIndexScrollTarget(ctx, target);
+    if (index !== undefined && (follows || isEndAlignedLastItemTarget(ctx, target))) {
+        const current = clampScrollIndex(index, getDataLength(ctx.state));
+        const position = getLayoutOffset(ctx, current);
+        if (position !== undefined) return alignScrollTarget(ctx, target, position, current);
+    }
+    if (Platform.isWeb && follows) return alignScrollTarget(ctx, target, target.offset);
+    return clampScrollOffset(ctx, target.targetOffset ?? target.offset - viewOffset, target);
 }

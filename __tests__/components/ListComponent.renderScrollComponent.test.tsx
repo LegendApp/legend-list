@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Text, View } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import * as doMaintainScrollAtEndModule from "../../src/core/doMaintainScrollAtEnd";
 import { type StateContext, StateProvider, set$, useStateContext } from "../../src/state/state";
@@ -426,7 +427,7 @@ describe("ListComponent renderScrollComponent", () => {
         expect(renderScrollComponentCount).toBe(1);
 
         act(() => {
-            set$(ctx, "alignItemsAtEndPadding", 200);
+            set$(ctx, Signal.alignItemsAtEndPadding, 200);
         });
 
         expect(renderScrollComponentCount).toBe(1);

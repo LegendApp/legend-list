@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -44,7 +45,6 @@ describe("requestAdjust", () => {
                     },
                 } as any,
                 scrollLength: 500,
-                scrollPrev: 90,
             },
         );
         mockState = mockCtx.state;
@@ -79,6 +79,24 @@ describe("requestAdjust", () => {
         globalThis.requestAnimationFrame = originalRAF;
         globalThis.setTimeout = originalSetTimeout;
         globalThis.clearTimeout = originalClearTimeout;
+    });
+
+    it("keeps the native animation's offset stable while measuring prepared rows", () => {
+        mockState.scrollPreparation = {
+            animated: true,
+            destination: 0,
+            generation: mockState.dataChangeEpoch,
+            holdEnd: false,
+            release: () => {},
+            source: 100,
+        };
+        requestAdjust(mockCtx, 50, "item-size");
+        expect(mockState.scroll).toBe(100);
+        expect(scrollAdjustHandlerCalls).toEqual([]);
+        requestAdjust(mockCtx, 30, "data");
+        mockState.scrollPreparation.animated = false;
+        requestAdjust(mockCtx, 50, "item-size");
+        expect(scrollAdjustHandlerCalls).toEqual([30, 50]);
     });
 
     describe("threshold behavior", () => {
@@ -150,12 +168,10 @@ describe("requestAdjust", () => {
         });
 
         it("should preserve other state properties", () => {
-            const originalScrollPrev = mockState.scrollPrev;
             const originalScrollTime = mockState.scrollTime;
 
             requestAdjust(mockCtx, 25);
 
-            expect(mockState.scrollPrev).toBe(originalScrollPrev);
             expect(mockState.scrollTime).toBe(originalScrollTime);
         });
     });
@@ -275,7 +291,7 @@ describe("requestAdjust", () => {
 
             expect(mockState.scroll).toBe(120);
             expect(mockState.ignoreScrollFromMVCP).toBeUndefined();
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(false);
             expect(timeoutCallbacks).toHaveLength(0);
         });
 
@@ -283,7 +299,7 @@ describe("requestAdjust", () => {
             requestAdjust(mockCtx, 20);
 
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 110 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
             expect(timeoutCallbacks).toHaveLength(1);
         });
 
@@ -338,7 +354,7 @@ describe("requestAdjust", () => {
             requestDataAdjust(20);
 
             expect(timeoutCallbacks.size).toBe(1);
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
 
             // Execute timeout
             const callbacks = Array.from(timeoutCallbacks.values());
@@ -413,7 +429,7 @@ describe("requestAdjust", () => {
 
             // Second adjustment should clear first timeout
             requestDataAdjust(15);
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
             expect(Array.from(timeoutCallbacks.keys())[0]).not.toBe(firstTimeout);
             expect(timeoutCallbacks.size).toBe(1); // Old one cleared, new one added
         });
@@ -616,7 +632,7 @@ describe("requestAdjust", () => {
 
             // Clear and create new timeout
             requestAdjust(mockCtx, 15, "data");
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
             expect(Array.from(timeoutCallbacks.keys())[0]).not.toBe(timeoutHandle);
             expect(timeoutCallbacks.has(timeoutHandle)).toBe(false); // Old one cleared
 

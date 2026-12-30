@@ -3,3 +3,4 @@ saveTextLockfile = true
 
 [test]
 preload = ["./__tests__/setup.ts"]
+pathIgnorePatterns = ["example/ios/Pods/**"]

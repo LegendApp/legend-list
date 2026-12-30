@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 import { Dimensions } from "react-native";
@@ -6,9 +7,10 @@ import * as calculateItemsModule from "../../src/core/calculateItemsInView";
 import { doInitialAllocateContainers } from "../../src/core/doInitialAllocateContainers";
 import * as doMaintainScrollAtEndModule from "../../src/core/doMaintainScrollAtEnd";
 import { handleLayout } from "../../src/core/handleLayout";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { getLayoutOffset } from "../../src/core/layoutAccessors";
+import { rebuildLayoutStoreExact } from "../../src/core/layoutStoreLifecycle";
 import * as scrollToIndexModule from "../../src/core/scrollToIndex";
-import { updateItemPositions } from "../../src/core/updateItemPositions";
+import { updateItemSizes } from "../../src/core/updateItemSizes";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -27,8 +29,8 @@ describe("handleLayout", () => {
         mockCtx = createMockContext(
             {
                 contentSize: 1000,
-                numColumns: 1,
-                scrollSize: { height: 600, width: 400 },
+                [Signal.numColumns]: 1,
+                [Signal.scrollSize]: { height: 600, width: 400 },
             },
             {
                 firstFullyOnScreenIndex: undefined,
@@ -83,16 +85,17 @@ describe("handleLayout", () => {
 
     it("uses the initial positions and allocates the first range only once", () => {
         mockState.props.data = Array.from({ length: 200 }, (_, id) => ({ id }));
-        updateItemPositions(mockCtx, true);
-        const positions = [...mockState.positions];
+        rebuildLayoutStoreExact(mockCtx);
+        const store = mockState.layout!;
+        const positions = [0, 1, 199].map((index) => getLayoutOffset(mockCtx, index));
         const calculate = spyOn(calculateItemsModule, "calculateItemsInView");
         const clearKeys = spyOn(mockState.indexByKey, "clear");
         try {
             handleLayout(mockCtx, mockLayout, setCanRender);
             expect(calculate).toHaveBeenCalledTimes(1);
-            expect(mockState.positions).toEqual(positions);
+            expect([0, 1, 199].map((index) => getLayoutOffset(mockCtx, index))).toEqual(positions);
             expect(clearKeys).not.toHaveBeenCalled();
-            expect(mockState.positionsAreCurrent).toBe(true);
+            expect(mockState.layout!).toBe(store);
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
         } finally {
             calculate.mockRestore();
@@ -104,7 +107,7 @@ describe("handleLayout", () => {
         it(`rebuilds keys when data changes before allocation (startsEmpty=${startsEmpty})`, () => {
             mockState.props.keyExtractor = (item: { id: string }) => item.id;
             mockState.props.data = startsEmpty ? [] : [{ id: "old-a" }, { id: "old-b" }];
-            updateItemPositions(mockCtx, true);
+            rebuildLayoutStoreExact(mockCtx);
             if (startsEmpty) handleLayout(mockCtx, mockLayout, setCanRender);
             mockState.props.data = [{ id: "new-a" }, { id: "new-b" }];
             mockState.didDataChange = true;
@@ -116,22 +119,22 @@ describe("handleLayout", () => {
 
             expect(mockState.idCache).toEqual(["new-a", "new-b"]);
             expect([...mockState.indexByKey.keys()]).toEqual(["new-a", "new-b"]);
-            expect(mockState.positions).toEqual([0, 100]);
+            expect([0, 1].map((index) => getLayoutOffset(mockCtx, index))).toEqual([0, 100]);
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
         });
     }
 
     it("rebuilds column layout changed before allocation", () => {
         mockState.props.data = [{ id: 0 }, { id: 1 }];
-        updateItemPositions(mockCtx, true);
+        rebuildLayoutStoreExact(mockCtx);
         mockState.didColumnsChange = true;
         mockState.props.numColumns = 2;
-        mockCtx.values.set("numColumns", 2);
+        mockCtx.values.set(Signal.numColumns, 2);
         const clearKeys = spyOn(mockState.indexByKey, "clear");
         try {
             handleLayout(mockCtx, mockLayout, setCanRender);
             expect(clearKeys).toHaveBeenCalled();
-            expect(mockState.positions).toEqual([0, 0]);
+            expect([0, 1].map((index) => getLayoutOffset(mockCtx, index))).toEqual([0, 0]);
         } finally {
             clearKeys.mockRestore();
         }
@@ -170,17 +173,6 @@ describe("handleLayout", () => {
             expect(mockState.lastLayout).toEqual(mockLayout);
         });
 
-        it("should update last batching action timestamp", () => {
-            const beforeTime = Date.now();
-
-            handleLayout(mockCtx, mockLayout, setCanRender);
-
-            const afterTime = Date.now();
-
-            expect(mockState.lastBatchingAction).toBeGreaterThanOrEqual(beforeTime);
-            expect(mockState.lastBatchingAction).toBeLessThanOrEqual(afterTime);
-        });
-
         it("should clear scrollForNextCalculateItemsInView", () => {
             mockState.scrollForNextCalculateItemsInView = { bottom: 200, top: 100 };
 
@@ -206,7 +198,7 @@ describe("handleLayout", () => {
 
             expect(mockState.scrollLength).toBe(720);
             expect(mockState.otherAxisSize).toBe(400);
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 720,
                 width: 400,
             });
@@ -222,7 +214,7 @@ describe("handleLayout", () => {
 
             expect(mockState.scrollLength).toBe(1024);
             expect(mockState.otherAxisSize).toBe(600);
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 1024,
             });
@@ -236,7 +228,7 @@ describe("handleLayout", () => {
             handleLayout(mockCtx, mockLayout, setCanRender);
 
             expect(mockState.scrollLength).toBe(1400);
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 1400,
                 width: 400,
             });
@@ -321,10 +313,9 @@ describe("handleLayout", () => {
                 mockState.didContainersLayout = true;
                 mockState.didFinishInitialScroll = true;
                 mockState.props.maintainScrollAtEnd = true;
-                getScrollRequestTracker(mockCtx).runNowIfIdle = () => {
-                    return new Promise<void>(() => {
-                        scrollToEndCalls++;
-                    });
+                mockCtx.scrollToEnd = () => {
+                    scrollToEndCalls++;
+                    return true;
                 };
                 mockCtx.values.set("isWithinMaintainScrollAtEndThreshold", true);
                 mockLayout.height = 400;
@@ -407,6 +398,60 @@ describe("handleLayout", () => {
     });
 
     describe("other axis size management", () => {
+        it("keeps an automatic horizontal height with a one-pixel border on each side", () => {
+            mockState.props.horizontal = true;
+            mockState.props.data = ["row"];
+            mockState.indexByKey.set("item_0", 0);
+            mockLayout.height = 2;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 100, width: 100 } });
+            mockLayout.height = 102;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            expect(mockCtx.values.get("otherAxisSize")).toBe(100);
+        });
+
+        it("releases a collapsed horizontal row height when its parent grows", () => {
+            mockState.props.horizontal = true;
+            mockState.props.numColumns = 2;
+            mockState.props.data = ["row"];
+            mockState.indexByKey.set("item_0", 0);
+            mockLayout.height = 6;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 3, width: 100 } });
+            expect(mockCtx.values.get("otherAxisSize")).toBe(3);
+            mockLayout.height = 300;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            expect(mockCtx.values.get("otherAxisSize")).toBeUndefined();
+        });
+
+        for (const horizontal of [false, true]) {
+            const axis = horizontal ? "height" : "width";
+            it(`releases the measured item ${axis} when the viewport constrains it again`, () => {
+                mockState.props.horizontal = horizontal;
+                mockState.props.data = ["row"];
+                mockState.indexByKey.set("item_0", 0);
+                const padding = horizontal ? "stylePaddingTop" : "stylePaddingLeft";
+                mockState.props[padding] = 400;
+                mockLayout[axis] = 400;
+                handleLayout(mockCtx, mockLayout, setCanRender);
+                updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 100, width: 100, [axis]: 320 } });
+                expect(mockCtx.values.get("otherAxisSize")).toBe(320);
+
+                // The list can report its own automatic size before an external constraint arrives.
+                mockState.props[padding] = 0;
+                mockLayout[axis] = 320;
+                handleLayout(mockCtx, mockLayout, setCanRender);
+                expect(mockCtx.values.get("otherAxisSize")).toBe(320);
+
+                // The outer size can grow while padding reduces the space available to rows.
+                mockState.props[padding] = 140;
+                mockLayout[axis] = 340;
+                handleLayout(mockCtx, mockLayout, setCanRender);
+                expect(mockState.needsOtherAxisSize).toBe(false);
+                expect(mockCtx.values.get("otherAxisSize")).toBeUndefined();
+            });
+        }
+
         it("should detect need for other axis size when size is small", () => {
             mockLayout.width = 5; // Very small width
             mockState.props.stylePaddingTop = 0;
@@ -470,7 +515,7 @@ describe("handleLayout", () => {
         it("should update scrollSize context when dimensions change", () => {
             handleLayout(mockCtx, mockLayout, setCanRender);
 
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 400,
             });
@@ -482,7 +527,7 @@ describe("handleLayout", () => {
 
             handleLayout(mockCtx, mockLayout, setCanRender);
 
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 400,
             });
@@ -491,12 +536,12 @@ describe("handleLayout", () => {
         it("should not update scrollSize when dimensions haven't changed", () => {
             mockState.scrollLength = 600;
             mockState.otherAxisSize = 400;
-            mockCtx.values.set("scrollSize", { height: 600, width: 400 });
+            mockCtx.values.set(Signal.scrollSize, { height: 600, width: 400 });
 
             handleLayout(mockCtx, mockLayout, setCanRender);
 
             // Should still be updated due to implementation
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 400,
             });

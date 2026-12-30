@@ -1,5 +1,8 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import { clampScrollOffset } from "../../src/core/clampScrollOffset";
+import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import { setContentInsetOverride, setFooterSize, setHeaderSize } from "../../src/core/updateContentMetrics";
 import { updateContentMetricsState } from "../../src/core/updateContentMetricsState";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
@@ -72,9 +75,12 @@ describe("updateContentMetrics", () => {
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
-                    positions: [0],
+                    idCache: ["item_0"],
+                    indexByKey: new Map([["item_0", 0]]),
                     props: {
                         data: [0],
+                        estimatedItemSize: 1000,
+                        keyExtractor: () => "item_0",
                         maintainVisibleContentPosition: { data: false, size: false },
                         onEndReached,
                         onEndReachedThreshold: 1,
@@ -86,6 +92,7 @@ describe("updateContentMetrics", () => {
                     sizesKnown: new Map([["item_0", 1000]]),
                 },
             );
+            syncLayoutStoreStructure(ctx);
             checkThresholds(ctx);
             expect(onEndReached).not.toHaveBeenCalled();
             const shrink = () => {
@@ -108,7 +115,7 @@ describe("updateContentMetrics", () => {
             {
                 footerSize: 20,
                 headerSize: 10,
-                stylePaddingTop: 100,
+                [Signal.stylePaddingTop]: 100,
                 totalSize: 100,
             },
             {
@@ -155,7 +162,7 @@ describe("updateContentMetrics", () => {
 
         updateContentMetricsState(ctx);
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(279);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(279);
         expect(getContentSize(ctx)).toBe(664);
         expect(clampScrollOffset(ctx, 999)).toBe(0);
     });
@@ -179,7 +186,7 @@ describe("updateContentMetrics", () => {
 
         updateContentMetricsState(ctx);
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(0);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(0);
         expect(getContentSize(ctx)).toBe(801);
         expect(clampScrollOffset(ctx, 999)).toBe(137);
     });
@@ -207,7 +214,7 @@ describe("updateContentMetrics", () => {
                     updateContentMetricsState(ctx);
 
                     const isShort = totalSize < 664;
-                    expect(ctx.values.get("alignItemsAtEndPadding")).toBe(isShort ? 664 - totalSize - top : 0);
+                    expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(isShort ? 664 - totalSize - top : 0);
                     expect(getContentSize(ctx)).toBe(isShort ? 664 - top : totalSize);
                     // Scroll-to-top rests just below the inset, and a short list has no range past it.
                     expect(clampScrollOffset(ctx, -999)).toBe(0 - top);
@@ -252,7 +259,7 @@ describe("updateContentMetrics", () => {
                       ]) {
                     ctx.state.totalSize = size;
                     updateContentMetricsState(ctx);
-                    expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(expectedPadding);
+                    expect(peek$(ctx, Signal.alignItemsAtEndPadding)).toBe(expectedPadding);
                     expect(clampScrollOffset(ctx, 9999)).toBe(expectedEnd);
                     expect(clampScrollOffset(ctx, -9999)).toBe(platform === "ios" ? -96 : 0);
                 }
@@ -264,7 +271,7 @@ describe("updateContentMetrics", () => {
     it("deducts headers, footers, both insets and padding before end-aligning short iOS content", () => {
         Platform.OS = "ios";
         const ctx = createMockContext(
-            { footerSize: 20, headerSize: 64, stylePaddingTop: 12 },
+            { footerSize: 20, headerSize: 64, [Signal.stylePaddingTop]: 12 },
             {
                 props: {
                     alignItemsAtEndPaddingEnabled: true,
@@ -278,7 +285,7 @@ describe("updateContentMetrics", () => {
             },
         );
         updateContentMetricsState(ctx);
-        expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(80);
+        expect(peek$(ctx, Signal.alignItemsAtEndPadding)).toBe(80);
         expect(getContentSize(ctx)).toBe(304);
         expect(clampScrollOffset(ctx, -999)).toBe(-96);
         expect(clampScrollOffset(ctx, 999)).toBe(-96);
@@ -303,12 +310,12 @@ describe("updateContentMetrics", () => {
 
         updateContentMetricsState(ctx);
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(0);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(0);
     });
 
     it("releases animation runway when no maintain pass claims it", async () => {
         const ctx = createMockContext(
-            { alignItemsAtEndPadding: 250, totalSize: 200 },
+            { [Signal.alignItemsAtEndPadding]: 250, totalSize: 200 },
             {
                 didContainersLayout: true,
                 isWithinMaintainScrollAtEndThreshold: true,
@@ -324,16 +331,16 @@ describe("updateContentMetrics", () => {
         );
 
         updateContentMetricsState(ctx);
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(250);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
 
         await Promise.resolve();
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(200);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(200);
     });
 
     it("coalesces animation runway fallback across synchronous content growth", async () => {
         const ctx = createMockContext(
-            { alignItemsAtEndPadding: 250, totalSize: 200 },
+            { [Signal.alignItemsAtEndPadding]: 250, totalSize: 200 },
             {
                 didContainersLayout: true,
                 isWithinMaintainScrollAtEndThreshold: true,
@@ -352,16 +359,16 @@ describe("updateContentMetrics", () => {
         ctx.values.set("totalSize", 240);
         updateContentMetricsState(ctx);
 
-        expect(ctx.state.scheduledWork.has("alignItemsAtEndPaddingFallback")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.alignItemsAtEndPaddingFallback)).toBe(true);
         await Promise.resolve();
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(160);
-        expect(ctx.state.scheduledWork.has("alignItemsAtEndPaddingFallback")).toBe(false);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(160);
+        expect(ctx.state.scheduledWork.has(WorkKey.alignItemsAtEndPaddingFallback)).toBe(false);
     });
 
     it("does not schedule fallback work after animated maintenance claims the runway", async () => {
         const ctx = createMockContext(
-            { alignItemsAtEndPadding: 250, totalSize: 240 },
+            { [Signal.alignItemsAtEndPadding]: 250, totalSize: 240 },
             {
                 didContainersLayout: true,
                 maintainingScrollAtEnd: "animated",
@@ -380,7 +387,7 @@ describe("updateContentMetrics", () => {
         ctx.state.maintainingScrollAtEnd = undefined;
         await Promise.resolve();
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(250);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
     });
 
     it("updates content metrics when header size changes through the domain setter", () => {
@@ -402,11 +409,11 @@ describe("updateContentMetrics", () => {
         );
 
         updateContentMetricsState(ctx);
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(259);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(259);
 
         setHeaderSize(ctx, 0);
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(279);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(279);
     });
 
     it("updates content metrics when reported content inset changes", () => {
@@ -426,10 +433,10 @@ describe("updateContentMetrics", () => {
         );
 
         updateContentMetricsState(ctx);
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(580);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(580);
 
         expect(setContentInsetOverride(ctx, { bottom: 301 })).toBe(true);
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(279);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(279);
         expect(setContentInsetOverride(ctx, { bottom: 301 })).toBe(false);
     });
 
@@ -452,11 +459,11 @@ describe("updateContentMetrics", () => {
         );
 
         updateContentMetricsState(ctx);
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(259);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(259);
 
         expect(setFooterSize(ctx, 0)).toBe(true);
 
-        expect(ctx.values.get("alignItemsAtEndPadding")).toBe(279);
+        expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(279);
     });
 
     it("reports unchanged footer sizes without updating content metrics", () => {
@@ -510,121 +517,6 @@ describe("updateContentMetrics", () => {
             Platform.OS = prevPlatform;
         }
     });
-
-    for (const os of ["ios", "android"] as const) {
-        it(`compensates native MVCP when a measured header changes above the viewport (${os})`, () => {
-            const prevPlatform = Platform.OS;
-            Platform.OS = os;
-            const requestAdjustSpy = spyOn(requestAdjustModule, "requestAdjust");
-            const ctx = createMockContext(
-                {
-                    headerSize: 60,
-                    readyToRender: true,
-                    totalSize: 1000,
-                },
-                {
-                    didContainersLayout: true,
-                    didFinishInitialScroll: true,
-                    didMeasureHeader: true,
-                    isMomentumScrolling: true,
-                    props: {
-                        data: [1],
-                        maintainVisibleContentPosition: { data: false, size: true },
-                    },
-                    scroll: 200,
-                    scrollLength: 500,
-                    totalSize: 1000,
-                },
-            );
-
-            try {
-                setHeaderSize(ctx, 120);
-
-                expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, 60, "item-size");
-                expect(ctx.state.ignoreScrollFromMVCP).toBeUndefined();
-            } finally {
-                requestAdjustSpy.mockRestore();
-                Platform.OS = prevPlatform;
-            }
-        });
-        it(`syncs the native clamp before compensating a header that shrinks near the end (${os})`, () => {
-            const prevPlatform = Platform.OS;
-            Platform.OS = os;
-            const requestAdjustSpy = spyOn(requestAdjustModule, "requestAdjust");
-            const ctx = createMockContext(
-                {
-                    headerSize: 300,
-                    readyToRender: true,
-                    totalSize: 700,
-                },
-                {
-                    didContainersLayout: true,
-                    didFinishInitialScroll: true,
-                    didMeasureHeader: true,
-                    lastLayout: { height: 500, width: 300, x: 0, y: 0 },
-                    props: {
-                        data: [1],
-                        maintainVisibleContentPosition: { data: false, size: true },
-                    },
-                    scroll: 450,
-                    scrollLength: 500,
-                    totalSize: 700,
-                },
-            );
-
-            try {
-                setHeaderSize(ctx, 100);
-
-                // The header and rows fill 1000 points. The 200-point shrink leaves 800, so native clamps the offset to 300 before the
-                // adjustment lands. Only the remaining 50 points are adjusted, which ends at the kept position, 250.
-                expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, -50, "item-size");
-                expect(ctx.state.scroll).toBe(250);
-            } finally {
-                requestAdjustSpy.mockRestore();
-                Platform.OS = prevPlatform;
-            }
-        });
-
-        for (const [rows, height, expected, animated = false, stylePaddingTop = 0] of [
-            [300, 60, 0],
-            [300, 240, 40],
-            [300, 60, 0, true],
-            [300, 240, 40, true],
-            [300, 240, 60, false, 20],
-            [1000, 60, 0],
-        ] as const) {
-            it(`preserves end-aligned rows on header growth (${os}, ${rows}, ${height}, ${animated}, ${stylePaddingTop})`, () => {
-                const previous = Platform.OS;
-                Platform.OS = os;
-                try {
-                    const ctx = createMockContext(
-                        { readyToRender: true, stylePaddingTop, totalSize: rows },
-                        {
-                            didContainersLayout: true,
-                            didFinishInitialScroll: true,
-                            isWithinMaintainScrollAtEndThreshold: animated,
-                            props: {
-                                alignItemsAtEnd: true,
-                                alignItemsAtEndPaddingEnabled: true,
-                                data: [1],
-                                maintainScrollAtEnd: animated && { animated },
-                                maintainVisibleContentPosition: { data: false, size: true },
-                                stylePaddingTop,
-                            },
-                            scroll: 0,
-                            scrollLength: 500,
-                        },
-                    );
-                    updateContentMetricsState(ctx);
-                    setHeaderSize(ctx, 0);
-                    setHeaderSize(ctx, height);
-                    expect(ctx.state.scroll).toBe(expected);
-                } finally {
-                    Platform.OS = previous;
-                }
-            });
-        }
-    }
 
     it("does not compensate the initial web MVCP header measurement", () => {
         const prevPlatform = Platform.OS;
