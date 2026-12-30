@@ -368,11 +368,13 @@ test("throttling only affects consumer callbacks and cancels a stale trailing ev
     }
 });
 
-test.each(["unchanged", "corrected", "interrupted"])(
+test.each(["unchanged", "corrected", "interrupted", "missing Android event"])(
     "starts a measured native list at its estimated index (%s)",
     (scenario) => {
         const saved = Platform.OS;
-        Object.assign(Platform, { OS: scenario === "interrupted" ? "android" : "ios" });
+        Object.assign(Platform, {
+            OS: scenario === "interrupted" || scenario === "missing Android event" ? "android" : "ios",
+        });
         const clock = installFakeClock();
         const ref = React.createRef<LegendListRef>();
         let surface!: ScrollViewProps;
@@ -414,14 +416,24 @@ test.each(["unchanged", "corrected", "interrupted"])(
                 resize(90);
                 expect(writes).toEqual([157]);
                 expect(opacity()).toBe(0);
-                if (scenario === "interrupted") {
+                if (scenario === "missing Android event") {
+                    // The first write landed silently. Android only reports subsequent changes.
+                    let offset = writes[0];
+                    for (let i = 0; i < 6 && !opacity(); i++) {
+                        act(() => clock.tick());
+                        const next = writes[writes.length - 1];
+                        if (next !== offset) act(() => surface.onScroll!(event(next)));
+                        offset = next;
+                    }
+                    expect(offset).toBe(157);
+                } else if (scenario === "interrupted") {
                     for (let i = 0; i < 6 && writes.length < 2; i++) act(() => clock.tick());
-                    expect(writes).toEqual([157, 156]);
-                    act(() => surface.onScrollBeginDrag!(event(156)));
+                    expect(writes).toEqual([157, 155]);
+                    act(() => surface.onScrollBeginDrag!(event(155)));
                     act(() => surface.onScroll!(event(425)));
                     act(() => surface.onScrollEndDrag!(event(475)));
                     act(() => clock.advance(600));
-                    expect(writes).toEqual([157, 156]);
+                    expect(writes).toEqual([157, 155]);
                     expect(ref.current!.getState().scroll).toBe(475);
                 } else {
                     act(() => surface.onScroll!(event(137)));

@@ -358,11 +358,21 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     // Worklets deep-copy captured objects; keep only the primitive in the reaction scope.
     const isHorizontal = !!rest.horizontal;
     // Android applies the inset after the first layout, but the first frame already opens at the end.
-    const [pendingInset, setPendingInset] = React.useState(() =>
-        Platform.OS === "android" && !isHorizontal && rest.initialScrollAtEnd && contentInsetEndAdjustment
-            ? Math.max(0, contentInsetEndAdjustment.value)
-            : undefined,
-    );
+    const [initialInset] = React.useState(() => {
+        if (Platform.OS !== "android" || isHorizontal) return;
+        if (rest.initialScrollAtEnd && contentInsetEndAdjustment) return Math.max(0, contentInsetEndAdjustment.value);
+        // The list can mount the last row directly when no keyboard padding is pending.
+        if (
+            !initialKeyboardHeight &&
+            !contentInsetEndAdjustment &&
+            !rest.contentInset?.bottom &&
+            rest.synchronous &&
+            !anchoredEndSpace &&
+            typeof rest.initialScrollIndex === "object" &&
+            rest.initialScrollIndex?.viewPosition === 1
+        )
+            return 0;
+    });
     const reportViewabilityInset = useCallback((inset: number) => {
         refLegendList.current?.reportViewabilityInsetEndInternal?.(inset);
     }, []);
@@ -445,8 +455,8 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 };
             }
             // Before its first layout the scroll view has no inset to report.
-            if (pendingInset !== undefined && !insets.bottom && viewportHeight.value === 0) return;
-            setPendingInset(undefined);
+            if (initialInset !== undefined && !reportedInsets.current && !insets.bottom && !viewportHeight.value)
+                return;
             reportedInsets.current = insets;
             const list = refLegendList.current;
             // Frozen controller padding still includes the keyboard when the composer changes.
@@ -468,7 +478,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 list?.reportContentInset(insets);
             }
         },
-        [endScrollFreeze, getEndInset, keyboard, keyboardLiftBehavior, keyboardTarget, pendingInset, viewportHeight],
+        [endScrollFreeze, getEndInset, keyboard, keyboardLiftBehavior, keyboardTarget, initialInset, viewportHeight],
     );
     const reportClosingInset = useCallback((bottom: number) => {
         refLegendList.current?.reportContentInset({ ...reportedInsets.current, bottom });
@@ -558,7 +568,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
             anchoredEndSpace?: AnchoredEndSpaceConfig;
             anchoredEndSpaceOwnerInternal?: "list" | "scroll";
             contentExtentComponentInternal?: typeof ReanimatedContentExtent;
-            pendingContentInsetEndInternal?: number;
+            initialContentInsetEndInternal?: number;
             ref?: ForwardedRef<LegendListRef>;
         }
     >;
@@ -569,7 +579,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 anchoredEndSpace={anchoredEndSpaceWithBlankSpace}
                 anchoredEndSpaceOwnerInternal="scroll"
                 contentExtentComponentInternal={ReanimatedContentExtent}
-                pendingContentInsetEndInternal={pendingInset}
+                initialContentInsetEndInternal={initialInset}
                 ref={combinedRef}
                 refScrollView={combinedScrollRef}
                 renderScrollComponent={memoList}

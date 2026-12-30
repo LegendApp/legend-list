@@ -23,6 +23,7 @@ import {
     cancelNativeScrollToStart,
     hasNativeScrollToStart,
 } from "@/core/nativeScrollToStart";
+import { useLatestRef } from "@/hooks/useLatestRef";
 import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-types";
 import { StyleSheet } from "@/platform/StyleSheet";
 import { listen$, peek$, useSelector$, useStateContext } from "@/state/state";
@@ -105,12 +106,76 @@ export interface ListComponentScrollViewProps {
     useWindowScroll?: boolean;
     scrollElement?: HTMLElement | null;
     onLayout: (event: LayoutChangeEvent) => void;
+    onContentSizeChange?: (width: number, height: number) => void;
 }
 
 interface ExtraPropsFromRN {
     contentInset?: { bottom?: number; left?: number; right?: number; top?: number };
     scrollEventThrottle?: number;
     ScrollComponent?: React.ComponentType<unknown>;
+    testID?: string;
+}
+
+// React Native ScrollView/View props that have no DOM equivalent. Code shared with native often passes them,
+// and forwarding them to the div makes React warn about unknown DOM props.
+const NATIVE_ONLY_SCROLL_VIEW_PROPS = new Set([
+    "alwaysBounceHorizontal",
+    "alwaysBounceVertical",
+    "automaticallyAdjustContentInsets",
+    "automaticallyAdjustKeyboardInsets",
+    "automaticallyAdjustsScrollIndicatorInsets",
+    "bounces",
+    "bouncesZoom",
+    "canCancelContentTouches",
+    "centerContent",
+    "collapsable",
+    "contentInsetAdjustmentBehavior",
+    "decelerationRate",
+    "directionalLockEnabled",
+    "disableIntervalMomentum",
+    "disableScrollViewPanResponder",
+    "endFillColor",
+    "fadingEdgeLength",
+    "indicatorStyle",
+    "invertStickyHeaders",
+    "keyboardDismissMode",
+    "keyboardShouldPersistTaps",
+    "maximumZoomScale",
+    "minimumZoomScale",
+    "needsOffscreenAlphaCompositing",
+    "nestedScrollEnabled",
+    "onContentSizeChange",
+    "onScrollBeginDrag",
+    "onScrollEndDrag",
+    "onScrollToTop",
+    "overScrollMode",
+    "pagingEnabled",
+    "persistentScrollbar",
+    "pinchGestureEnabled",
+    "removeClippedSubviews",
+    "renderToHardwareTextureAndroid",
+    "scrollIndicatorInsets",
+    "scrollPerfTag",
+    "scrollToOverflowEnabled",
+    "scrollsToTop",
+    "shouldRasterizeIOS",
+    "snapToAlignment",
+    "snapToEnd",
+    "snapToInterval",
+    "snapToStart",
+    "StickyHeaderComponent",
+    "stickyHeaderHiddenOnScroll",
+    "zoomScale",
+]);
+
+function omitNativeOnlyProps(props: Record<string, unknown>): Record<string, unknown> {
+    const domProps: Record<string, unknown> = {};
+    for (const key in props) {
+        if (!NATIVE_ONLY_SCROLL_VIEW_PROPS.has(key)) {
+            domProps[key] = props[key];
+        }
+    }
+    return domProps;
 }
 
 const SCROLLBAR_HIDDEN_STYLE_ID = "legend-list-scrollbar-axis-hidden-style";
@@ -178,6 +243,7 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
         useWindowScroll = false,
         scrollElement: externalScrollElement,
         onLayout,
+        onContentSizeChange,
         ...props
     }: ListComponentScrollViewProps,
     ref: React.Ref<HTMLDivElement>,
@@ -720,6 +786,41 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
         });
     }, [ctx, emitScroll, externalTarget, getRawScrollOffset, horizontal, isExternalScroll, onLayout]);
 
+    // The DOM has no content size event, so observe the content element. This observer is separate from the
+    // shared row observer because that one batches item size updates, which would still be pending in the callback.
+    const onContentSizeChangeRef = useLatestRef(onContentSizeChange);
+    const shouldReportContentSize = !!onContentSizeChange;
+    useLayoutEffect(() => {
+        const content = contentRef.current;
+        if (!shouldReportContentSize || !content) return;
+        let lastWidth: number | undefined;
+        let lastHeight: number | undefined;
+        const observer = new ResizeObserver(() => {
+            const { width, height } = getContentSize(content);
+            if (width !== lastWidth || height !== lastHeight) {
+                lastWidth = width;
+                lastHeight = height;
+                onContentSizeChangeRef.current?.(width, height);
+            }
+        });
+        observer.observe(content, { box: "border-box" });
+        if (!horizontal) return () => observer.disconnect();
+
+        // Horizontal children overflow the content element without resizing it, so observe them too.
+        const observeChildren = () => {
+            for (const child of Array.from(content.children)) {
+                observer.observe(child, { box: "border-box" });
+            }
+        };
+        observeChildren();
+        const childObserver = new MutationObserver(observeChildren);
+        childObserver.observe(content, { childList: true });
+        return () => {
+            childObserver.disconnect();
+            observer.disconnect();
+        };
+    }, [horizontal, shouldReportContentSize]);
+
     const hiddenScrollIndicatorClassName =
         !isExternalScroll &&
         (horizontal
@@ -783,6 +884,7 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
         ScrollComponent: _ScrollComponent,
         snapToOffsets,
         className: scrollViewClassNameProp,
+        testID,
         ...webProps
     } = props as ListComponentScrollViewProps & ExtraPropsFromRN & HTMLAttributes<HTMLDivElement>;
     const snapOffsets = !isExternalScroll ? getFiniteSnapOffsets(snapToOffsets) : [];
@@ -801,8 +903,10 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
     return (
         <div
             className={scrollViewClassName}
+            data-testid={testID}
+            // React Native's testID, rendered as react-native-web renders it for every other element
             ref={scrollRef}
-            {...(webProps as HTMLAttributes<HTMLDivElement>)}
+            {...(omitNativeOnlyProps(webProps) as HTMLAttributes<HTMLDivElement>)}
             style={scrollViewStyle}
         >
             {refreshControl}

@@ -1,18 +1,11 @@
 import type { DataSource } from "@/data-source";
-import type {
-    AlwaysRenderConfig,
-    AnchoredEndSpaceConfig,
-    ColumnWrapperStyle,
-    DataSourceMutationBatch,
-    MaintainScrollAtEndOptions,
-    MaintainVisibleContentPositionConfig,
-    StickyHeaderConfig,
-} from "@/types.base";
+import type { AlwaysRenderConfig, ColumnWrapperStyle, DataSourceMutationBatch } from "@/types.base";
 import { timestamp } from "./clock";
 import { type Anchor, Geometry, inclusive, lastWhere, listLength, sameSizing } from "./Geometry";
 import { getOptions } from "./getOptions";
 import { isNative, isWeb } from "./host";
 import { abs, finite, max, min } from "./math";
+import type { LayoutProps } from "./useViewport";
 import { differs } from "./validation";
 import {
     applyShift,
@@ -46,7 +39,7 @@ type ResizeReceipts = {
 };
 export type HeldAnchor = { key: string; index: number; receipts?: ResizeReceipts };
 
-export interface ListInputs<T> {
+export interface ListInputs<T> extends LayoutProps<T> {
     layoutInternal?: {
         (Base: typeof Geometry<T>, inputs: ListInputs<T>): Geometry<T>;
         restore(
@@ -59,36 +52,15 @@ export interface ListInputs<T> {
     };
     data?: readonly T[];
     dataSource?: DataSource<T>;
-    dataVersion?: React.Key;
-    drawDistance?: number;
     synchronous?: boolean | "macos";
-    estimatedItemSize?: number;
     estimateFromRows?: boolean | "visible";
-    experimental_hideItemsUntilMeasured?: boolean;
-    horizontal?: boolean;
-    extraData?: unknown;
     renderItem?: unknown;
     ItemSeparatorComponent?: unknown;
-    onItemSizeChanged?: (info: { size: number; previous: number; index: number; itemKey: string; itemData: T }) => void;
-    itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
-    estimatedListSize?: { height: number; width: number };
     ios?: boolean;
     native?: boolean;
-    recycleItems?: boolean;
-    positionComponentInternal?: unknown;
-    hasItemLayoutAnimationInternal?: boolean;
     nativeAnchor?: boolean | "gesture" | (() => boolean);
     anchorOffset?: number;
-    rtl?: boolean;
-    columnWrapperStyle?: ColumnWrapperStyle;
-    dataKey?: React.Key;
-    alignItemsAtEnd?: boolean;
-    alwaysRender?: AlwaysRenderConfig;
-    stickyHeaderIndices?: number[];
-    stickyHeaderConfig?: StickyHeaderConfig;
-    anchoredEndSpace?: AnchoredEndSpaceConfig;
-    maintainScrollAtEndThreshold?: number;
     header?: number;
     footer?: number;
     insetStart?: number;
@@ -98,16 +70,6 @@ export interface ListInputs<T> {
     outside?: number;
     insetTop?: number;
     inverted?: boolean;
-    getFixedItemSize?: (item: T, index: number, type: string) => number | undefined;
-    getItemType?: (item: T, index: number) => string | undefined;
-    initialScrollAtEnd?: boolean;
-    initialScrollIndex?: number | IndexTarget;
-    initialScrollOffset?: number;
-    keyExtractor?: (item: T, index: number) => string;
-    maintainScrollAtEnd?: boolean | MaintainScrollAtEndOptions;
-    maintainVisibleContentPosition?: boolean | MaintainVisibleContentPositionConfig<T>;
-    numColumns?: number;
-    overrideItemLayout?: (layout: { span?: number }, item: T, index: number, maxColumns: number) => void;
 }
 
 export interface Row<T> {
@@ -131,6 +93,13 @@ export interface IndexTarget {
     viewPosition?: number;
     viewPositionFallback?: "start" | "end";
     viewOffset?: number;
+}
+
+// Only a flush bottom alignment can share the end anchor.
+export function bottomAlignedIndex(target?: number | IndexTarget) {
+    const options = getOptions(target);
+    if (options?.viewPosition === 1 && !options.viewOffset && !options.viewPositionFallback && options.index >= 0)
+        return options.index;
 }
 
 export type Target = IndexTarget | { offset: number } | { end: true; viewOffset?: number };
@@ -238,6 +207,8 @@ export class Viewport<T> {
     // A browser smooth scroll is in progress on web. A scroll write would cancel it.
     browserMotion?: boolean;
     endWrite?: boolean;
+    confirmingEnd?: number;
+    driven?: boolean;
     nativeEnd?: boolean;
     initialOffset?: number;
     deferred?: { growth: number; late?: boolean; observed?: number };
@@ -254,7 +225,8 @@ export class Viewport<T> {
     glide?: { done(y?: number): void; to: number };
     // Until when a new list is still settling at its first position.
     opening?: number;
-    landing?: { target: Target; expires: number; initial?: boolean };
+    // `jump` marks an end that the reader reached, not one that a caller asked for.
+    landing?: { target: Target; expires: number; initial?: boolean; jump?: boolean };
     // An offset jump holds its offset until the rows it shows have measured. No row is in place before that.
     private aimed?: boolean;
     geometry = new Geometry<T>();
@@ -300,6 +272,9 @@ export class Viewport<T> {
     startBuffered = 0;
     endBuffered = -1;
     held?: HeldAnchor;
+    // Smaller rows can commit before the host shrinks, when its old size still ends the list too early to keep the
+    // visible row in place. Finish once the host reports its new size, unless the list scrolls first.
+    cut?: { expires: number; index: number; scroll: number; within: number };
     leading = 0;
     space = 0;
     spaceReady?: boolean;
@@ -336,6 +311,8 @@ export class Viewport<T> {
     content = 0;
     awaitingRows?: boolean;
     nativeInset?: number;
+    // How far above zero the last scroll command asked to go, beyond any inset that native reports.
+    overflow = 0;
     get distance() {
         return this.inputs.drawDistance ?? 250;
     }
@@ -347,7 +324,7 @@ export class Viewport<T> {
         return this.frame.total - this.height;
     }
     get minOffset() {
-        return isNative ? 0 - (this.inputs?.insetTop || this.nativeInset || 0) : 0;
+        return isNative ? 0 - max(this.inputs?.insetTop || this.nativeInset || 0, this.overflow) : 0;
     }
     private resolveExtent() {
         const {
@@ -360,7 +337,7 @@ export class Viewport<T> {
             outside = 0,
         } = this.inputs;
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        const pad = alignItemsAtEnd ? max(0, this.height - total - outside) : 0;
+        const pad = alignItemsAtEnd ? max(0, this.height + this.minOffset - total - outside) : 0;
         this.leading = header + insetStart + pad;
         this.content = total + pad;
         return max(minimum, this.content) + outside;
@@ -427,9 +404,11 @@ export class Viewport<T> {
 
     // Decide against the old layout. Only the position changes once new sizes are known.
     private shouldFollow(change: LayoutChange<T>, mode: ListInputs<T>["maintainScrollAtEnd"]) {
-        if (this.fling || this.approach !== undefined || this.request || !this.inputs) return false;
         const measured = "measurements" in change;
-        if (measured && this.endWrite) return true;
+        // Data can arrive before a jump to the end has settled.
+        if ((this.fling && (measured || !this.landing?.jump)) || this.approach !== undefined) return false;
+        if (this.request || !this.inputs) return false;
+        if (isNative && measured && this.endWrite) return true;
         if (!mode || !this.followingEnd) return false;
         const on = getOptions(mode)?.on;
         if (measured) return !on || on.itemLayout;
@@ -468,12 +447,13 @@ export class Viewport<T> {
         const resized = !!before?.cross && before.cross !== next.cross;
         const gap = next.columnWrapperStyle;
         const columnsChanged = next.numColumns !== before?.numColumns;
-        const layoutChanged =
+        const dimensionsChanged =
             (replaced && !(refilling && next.keyExtractor)) ||
             columnsChanged ||
             (gap?.rowGap ?? gap?.gap ?? 0) !== previous.gap ||
             columnGap(gap) !== columnGap(before?.columnWrapperStyle) ||
-            differs(before, next, ["horizontal", "overrideItemLayout"]);
+            differs(before, next, ["horizontal"]);
+        const layoutChanged = dimensionsChanged || before?.overrideItemLayout !== next.overrideItemLayout;
         const source = next.dataSource;
         const revision = source?.getRevision();
         // After a reset, keys can still locate the anchor.
@@ -506,11 +486,10 @@ export class Viewport<T> {
         // New callback identities may refresh sizes without invalidating native preparation.
         if (structural) {
             this.generation++;
+            this.opening = !previous.length || replaced ? timestamp() + 2000 : 0;
             if (isNative) {
                 this.lastFastFlingAt = -Infinity;
                 this.pin = this.seek = undefined;
-                // The first sizes correct where a chat opens. Only later growth animates.
-                this.opening = !previous.length || replaced ? timestamp() + 2000 : 0;
             }
             if (replaced) this.forward = undefined;
         }
@@ -533,12 +512,14 @@ export class Viewport<T> {
         // When every visible key disappears, the next row can still hold the trailing edge in place.
         const boundary = top + this.height;
         const reflow = !!layout && (columnsChanged || resized) && keepSizes && top > 0;
+        // Refreshed fixed sizes can move the rows on screen even when the data is the same.
+        const refreshed = !structural && !layoutChanged && keepSizes;
         const keepData = (structural || !layout || keepSizes) && (keep === true || config?.data);
         const { held } = this;
         const candidates: Anchor[] = [];
         if (held && !(held.receipts && structural && keepData))
             candidates.push({ ...held, top: previous.offset(held.index) });
-        else if (!replaced && (reflow || keepData))
+        else if (!replaced && (reflow || keepData || refreshed))
             for (const { index, key, item } of this.frame.rows) {
                 if (index < anchorIndex) continue;
                 const y = previous.offset(index);
@@ -549,7 +530,12 @@ export class Viewport<T> {
                     candidates.push({ index, key, top: y });
             }
         if (pinBottom) candidates.reverse();
-        else if (!next.anchorOffset) {
+        // Below a row taller than the viewport, the first leading edge can belong to a typing indicator.
+        // Rows inserted above it would move the viewport past the end, and an animated follow would jump.
+        else if (
+            !next.anchorOffset &&
+            (isNative || !this.followingEnd || !getOptions(next.maintainScrollAtEnd)?.animated)
+        ) {
             // Allow a leading edge up to ten pixels above the viewport.
             const first = candidates.findIndex((row) => inclusive(row.top + 10) >= top);
             if (candidates[first]?.top < boundary) candidates.splice(0, first);
@@ -565,7 +551,9 @@ export class Viewport<T> {
         const shift = edited ? 0 : store.length - length;
         if (!replaced) store.inherit(previous, shift, edited);
         const receipts = layout?.restore(store, candidates, held, structural && !keepData, reflow && !this.deferred);
-        let anchor = store.reconcile(previous, candidates, shift, !repacked && !(source && reset));
+        // Inline span callbacks can change identity without changing the grid.
+        const preserve = !repacked || (!resized && !dimensionsChanged && store.sameSpans(previous));
+        let anchor = store.reconcile(previous, candidates, shift, preserve && !(source && reset));
         // A batch can remove a held key and insert it elsewhere.
         if (!anchor && held && edited) {
             const index = store.index(held.key);
@@ -595,7 +583,11 @@ export class Viewport<T> {
             // The surviving candidate already carries the restored key, even after a fallback.
             if (held || receipts) this.held = { index, key: anchor.prior.key, receipts };
 
-            if (config?.autoscrollToTopThreshold !== undefined && this.scroll <= config.autoscrollToTopThreshold)
+            if (
+                structural &&
+                config?.autoscrollToTopThreshold !== undefined &&
+                this.scroll <= config.autoscrollToTopThreshold
+            )
                 this.animate = { offset: 0 };
         } else this.held = undefined;
         this.geometry = store;
@@ -615,7 +607,7 @@ export class Viewport<T> {
         return this.geometry.at(this.scroll - this.leading + (this.inputs.anchorOffset ?? 0));
     }
 
-    private measure(measurements: Measurement<T>[], anchor: number) {
+    private measure(measurements: Measurement<T>[], anchor: number, follow?: boolean) {
         const { geometry, inputs, frame } = this;
         let { end, start } = this;
         // A row touching only the trailing edge can be outside the mounted range at zero overscan.
@@ -623,8 +615,26 @@ export class Viewport<T> {
         // After an absolute Android jump, first measurements can arrive from both windows.
         // Only resizes of already measured rows should move the destination.
         const absolute = isNative && this.seek !== undefined && !this.pin;
+        const opening = this.forward === undefined;
+        const mac = inputs.synchronous === "macos";
+        const canHold = !this.pin && !this.held && this.seek === undefined;
+        const grid = geometry.columns > 1;
+        const gridAnchor = grid && !inputs.getFixedItemSize && !inputs.layoutInternal && canHold && !this.landing;
+        // Outside macOS, learn the first screen before absorbing measurements from the buffer.
+        const openingEnd =
+            opening && follow && canHold && this.atEnd && !inputs.anchoredEndSpace && timestamp() < this.opening!;
+        const holdEnd =
+            openingEnd &&
+            (mac
+                ? !this.landing && inputs.showImmediately && inputs.initialScrollAtEnd
+                : (gridAnchor || ((!isNative || inputs.synchronous === true) && geometry.sampled)) &&
+                  (inputs.initialScrollAtEnd ||
+                      bottomAlignedIndex(inputs.initialScrollIndex) === geometry.length - 1) &&
+                  !this.needsRows());
+        if (holdEnd) anchor = geometry.length;
         const oldTop = geometry.offset(anchor);
         let resized = 0;
+        let resizedGrid = false;
         let changed: boolean | undefined;
         for (const [{ fixed, index, key }, size] of measurements) {
             if (fixed || !finite(size) || size < 0) continue;
@@ -632,7 +642,7 @@ export class Viewport<T> {
             // Revealing a row can require a commit even if it matched the estimate.
             if (
                 known === undefined &&
-                (this.fillsFromEnd ||
+                ((isNative && this.fillsFromEnd) ||
                     this.awaitingRows ||
                     inputs.experimental_hideItemsUntilMeasured ||
                     (inputs.anchoredEndSpace && index >= inputs.anchoredEndSpace.anchorIndex))
@@ -646,21 +656,33 @@ export class Viewport<T> {
                     previous: known ?? geometry.estimate,
                     size,
                 });
+            // A resize can change the maximum by less than the change to the cell.
+            if (grid && known !== undefined && known !== size) resizedGrid = true;
             // Only a row before the anchor moves it.
             if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
         }
-        if (this.fillsFromEnd && geometry.length) {
+        if (isNative && this.fillsFromEnd && geometry.length) {
             // These sizes moved the end. Learn from the rows that show there, so that a new estimate for the rows
             // above cannot move the end after the list is visible. One tall row can fill the screen.
             this.resolveSpace();
             end = geometry.length - 1;
             start = max(0, min(geometry.at(max(0, this.resolveExtent() - this.height - this.leading)), end - 1));
         }
-        if (!geometry.learn(start, end, this.height) && !changed) return;
-        // Once scrolling, only a real resize moves the row the reader is looking at.
-        const opening = this.forward === undefined;
-        if (
+        const learned = grid
+            ? gridAnchor &&
+              openingEnd &&
+              !holdEnd &&
+              !resizedGrid &&
+              inputs.initialScrollAtEnd &&
+              !this.needsRows() &&
+              geometry.learnGridEnd(start, this.height)
+            : geometry.learn(start, end, this.height, this.fillsFromEnd);
+        if (!learned && !changed) return;
+        if (grid && (!gridAnchor || resizedGrid)) return absolute ? resized : geometry.offset(anchor) - oldTop;
+        if (holdEnd) geometry.holdTotal(oldTop + resized);
+        else if (
+            (!mac || (canHold && !this.landing && this.forward === false)) &&
             keepSize(inputs.maintainVisibleContentPosition) &&
             (!opening || (this.landing?.initial && !this.startsAtEnd))
         )
@@ -683,7 +705,11 @@ export class Viewport<T> {
             if (isNative && this.glide && offset - this.glide.to > 1) this.intent = undefined;
             else if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
             // A report from before a prepend can move backward while a glide follows the end.
-            else if (delta < 0 && this.intent && !(isNative && this.glide)) this.intent = undefined;
+            else if (delta < 0 && this.intent && !(isNative && (this.glide || this.confirmingEnd === end))) {
+                // Android can report keyboard motion before the smaller inset.
+                if (!isNative || !this.driven || inputs.ios || end - offset > this.trailing + height)
+                    this.intent = undefined;
+            }
         }
 
         const local = offset - leading;
@@ -740,6 +766,7 @@ export class Viewport<T> {
         }
         const measured = "measurements" in change ? change : undefined;
         const observed = "observed" in change ? change : undefined;
+        if ("target" in change || (observed && abs(observed.observed - this.scroll) >= 1)) this.cut = undefined;
         const layout = input ?? measured;
         const refill = input && !input.edit && input.inputs === this.inputs;
         if (isNative && !observed && !measured) this.lastStep = this.stride = 0;
@@ -756,6 +783,7 @@ export class Viewport<T> {
         let offset = incoming;
         let restored: number | undefined;
         let target = this.request;
+        let sameData = false;
         // A window can arrive between a data change or scroll event and measurement of its new rows.
         const hostUpdate = isNative && "generation" in change;
         const windowUpdate = hostUpdate && "window" in change && !("prepare" in change);
@@ -771,16 +799,27 @@ export class Viewport<T> {
                 (input.edit || differs(before, next, ["data", "dataVersion"]))
             )
                 this.landing = undefined;
+            // New rows must not carry a reader who jumped to the end on to the new end.
+            if (!follow && this.landing?.jump && listLength(next) > this.geometry.length) this.landing = undefined;
             if (replaced) {
                 if (isNative) this.queuedEnd = this.nativeEnd = this.openedAtEnd = false;
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
                 offset = priorStart;
             }
+            const { cut, generation } = this;
+            const hostResized = input.height !== this.height;
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
-            if (anchor) {
-                restored = anchor.index;
-                offset += this.geometry.offset(anchor.index) - anchor.prior.top;
+            sameData = generation === this.generation;
+            if (hostResized || !sameData) this.cut = undefined;
+            const resume =
+                hostResized && sameData && !!cut && abs(cut.scroll - incoming) < 1 && timestamp() < cut.expires;
+            if (resume || anchor) {
+                restored = resume ? cut.index : anchor!.index;
+                const y = this.geometry.offset(restored);
+                if (resume) offset = y + cut.within;
+                // Subtract first, so a row that did not move leaves the offset exactly as it was.
+                else offset += y - anchor!.prior.top;
                 if (offset !== incoming) this.aimed = false;
                 // A prepend moves the requested window with the rows while the gesture is active.
                 if (isNative && this.sample && this.deferred) {
@@ -816,7 +855,7 @@ export class Viewport<T> {
                     ? previous.lastAt(bottom - 0.001)
                     : measurementAnchor(this, this.overlap ?? this.visible));
             const landing = this.aimed && this.needsRows();
-            const moved = this.measure(measured.measurements, anchor);
+            const moved = this.measure(measured.measurements, anchor, follow);
             if (moved === undefined) return this.frame;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
@@ -914,7 +953,7 @@ export class Viewport<T> {
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
         if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.resample?.();
         // Rows above can still measure after an Android opening is revealed at its end.
-        if (this.openedAtEnd && measured && !this.deferred && oldEnd - incoming <= 1) {
+        if (isNative && this.openedAtEnd && measured && !this.deferred && oldEnd - incoming <= 1) {
             const end = total - height;
             anchorEnd ||= end > incoming && (target ? "end" in target : end - offset <= 1);
         }
@@ -930,6 +969,13 @@ export class Viewport<T> {
             this.scroll = max(minOffset, min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
+            if (sameData && anchor !== undefined && offset > this.scroll)
+                this.cut = {
+                    expires: timestamp() + 500,
+                    index: restored!,
+                    scroll: this.scroll,
+                    within: offset - anchor,
+                };
             const frame = this.publish(
                 extent,
                 end,
@@ -954,7 +1000,7 @@ export class Viewport<T> {
             // Fixed rows discovered above the anchor change its new position during this pass.
             if (target && "index" in target) offset = this.destination(target);
             else if (anchor !== undefined) {
-                if (this.forward !== undefined) store.hold(restored!, anchor);
+                if (this.forward !== undefined && inputs.synchronous !== "macos") store.hold(restored!, anchor);
                 const moved = store.offset(restored!) - anchor;
                 offset += moved;
                 if (isNative && this.sample) this.sample.offset += moved;
@@ -986,53 +1032,11 @@ export class Viewport<T> {
         return this.frame;
     }
 
+    fillsFromEnd?: boolean;
+    // An Android opening was revealed at its end and the reader has not moved it yet.
+    openedAtEnd?: boolean;
     // Pin-only rows follow the regular window and sticky headers. Keep the frame if
     // every requested row is mounted and every extra row still has a reason to stay.
-    fillsFromEnd = false;
-    // The fill has not reached the top of the viewport yet.
-    filling = false;
-    // An Android opening was revealed at its end and the reader has not moved it yet.
-    openedAtEnd = false;
-    // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the last row
-    // by the sizes measured so far. Each pass adds at most as many rows as have a size, and one row of each new
-    // type for each type that has one.
-    private fillFromEnd(top: number, scroll: number) {
-        const { geometry: store, inputs } = this;
-        const types = new Map<string, { count: number; sum: number }>();
-        const added = new Set<string>();
-        let first = store.length;
-        let count = 0;
-        let pending = 0;
-        let sum = 0;
-        let measured = -store.gap;
-        let filled = measured;
-        while (first > 0 && filled < store.total - top) {
-            const index = first - 1;
-            store.resolve(index);
-            const known = store.known(index);
-            const item = inputs.getItemType && store.item(index);
-            const type = (item !== undefined && inputs.getItemType?.(item, index)) || "default";
-            const kind = types.get(type);
-            let size = known;
-            if (size === undefined) {
-                if (pending && (pending >= count || (!kind && (added.has(type) || added.size >= types.size)))) break;
-                if (!kind) added.add(type);
-                pending++;
-                size = kind ? kind.sum / kind.count : count ? sum / count : store.estimate;
-            } else if (!pending) {
-                types.set(type, { count: (kind?.count ?? 0) + 1, sum: (kind?.sum ?? 0) + size });
-                count++;
-                sum += size;
-                measured += size + store.gap;
-            }
-            filled += size + store.gap;
-            first = index;
-        }
-        // Rows at an estimated size can turn out too short to fill the screen. A short list has a negative offset.
-        this.filling = first + pending > 0 && measured < store.total - max(0, scroll - this.leading);
-        return first;
-    }
-
     private pins = 0;
     pinsFit(pin?: AlwaysRenderConfig) {
         if (!pin) return !this.pins;
@@ -1082,6 +1086,7 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = -1;
+        this.cut = undefined;
         this.scroll = offset;
         if (!observed) this.intent = inputs.maintainScrollAtEnd && total - offset - height <= 1 ? true : undefined;
         return true;
@@ -1187,12 +1192,9 @@ export class Viewport<T> {
                 appends(edit, edit.previousLength)
             )
                 first--;
-            if (this.fillsFromEnd && start === scroll) {
-                this.filling = false;
-                // A command can move the list away from its end before it shows.
-                if (columns === 1 && store.length && end - scroll <= 1) first = this.fillFromEnd(top, scroll);
-            }
             if (start === scroll) {
+                // A command can move the list away from its end before it shows.
+                if (isNative && this.fillsFromEnd && columns === 1 && end - scroll <= 1) first = fillFromEnd(this, top);
                 const empty = first >= store.length;
                 this.startBuffered = empty ? -1 : first;
                 this.endBuffered = empty ? -1 : store.lastAt(bottom, top);
@@ -1346,4 +1348,41 @@ export class Viewport<T> {
         if (!slots?.length) spare.delete(type);
         return slot;
     }
+}
+
+// A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the last row
+// by the sizes measured so far. Each pass adds at most as many rows as have a size, and one row of each new
+// type for each type that has one.
+function fillFromEnd<T>({ geometry: store, inputs }: Viewport<T>, top: number) {
+    const types = new Map<string, { count: number; sum: number }>();
+    const added = new Set<string>();
+    let first = store.length;
+    let count = 0;
+    let pending = 0;
+    let sum = 0;
+    let filled = -store.gap;
+    while (first > 0 && filled < store.total - top) {
+        const index = first - 1;
+        store.resolve(index);
+        let size = store.known(index);
+        const item = inputs.getItemType && store.item(index);
+        const type = (item !== undefined && inputs.getItemType?.(item, index)) || "default";
+        const kind = types.get(type);
+        if (size === undefined) {
+            if (pending && (pending >= count || (!kind && (added.has(type) || added.size >= types.size)))) break;
+            if (!kind) added.add(type);
+            pending++;
+            size = kind ? kind.sum / kind.count : count ? sum / count : store.estimate;
+        } else if (!pending) {
+            if (kind) {
+                kind.count++;
+                kind.sum += size;
+            } else types.set(type, { count: 1, sum: size });
+            count++;
+            sum += size;
+        }
+        filled += size + store.gap;
+        first = index;
+    }
+    return first;
 }

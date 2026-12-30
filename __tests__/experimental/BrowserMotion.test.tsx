@@ -26,7 +26,7 @@ interface BrowserDriver {
 
 // Drive the real host listeners. Browser scroll events and list animation frames
 // are separate inputs, just as they are during a keyboard interruption.
-function withList(run: (driver: BrowserDriver) => void, columns = 1) {
+function withList(run: (driver: BrowserDriver) => void, columns = 1, follow = true) {
     const clock = installFakeClock();
     const now = spyOn(performance, "now").mockImplementation(() => clock.now + 1000);
     const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -82,7 +82,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
                 data={Array.from({ length: count }, (_, i) => i)}
                 estimatedItemSize={50}
                 keyExtractor={String}
-                maintainScrollAtEnd
+                maintainScrollAtEnd={follow}
                 maintainScrollAtEndThreshold={0.1}
                 numColumns={columns}
                 onEndReached={() => {
@@ -302,6 +302,30 @@ test("a media grid scrollbar jump stays at the measured end after the last rows 
     }, 2);
 });
 
+test("a list that follows its end still follows a row added just after a scrollbar jump", () => {
+    withList((d) => {
+        d.scroll(4500);
+        d.append();
+        d.advance(1200);
+        expect(d.offset()).toBe(4550);
+    });
+});
+
+test("a scrollbar jump to the end does not follow rows that a page adds", () => {
+    withList(
+        (d) => {
+            d.scroll(4500);
+            d.resize(99, 150);
+            expect(d.offset()).toBe(4600);
+            d.append();
+            d.advance(1200);
+            expect(d.offset()).toBe(4600);
+        },
+        1,
+        false,
+    );
+});
+
 test("End requests the next page exactly once after the list finishes its own animation", () => {
     withList((d) => {
         d.key("End");
@@ -328,3 +352,92 @@ test("reversing a keyboard jump before it settles cancels the deferred page requ
         expect(d.endCalls()).toBe(0);
     });
 });
+
+// A chat whose last row is a typing indicator, below a reply taller than the viewport.
+function withChat(run: (chat: ReturnType<typeof openChat>) => void) {
+    const clock = installFakeClock();
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now + 1000);
+    const observer = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    Object.defineProperty(globalThis, "ResizeObserver", {
+        configurable: true,
+        value: class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        },
+    });
+    const chat = openChat(clock);
+    try {
+        run(chat);
+    } finally {
+        chat.close();
+        now.mockRestore();
+        if (observer) Object.defineProperty(globalThis, "ResizeObserver", observer);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+}
+
+function openChat(clock: ReturnType<typeof installFakeClock>) {
+    const heights: Record<string, number> = { new: 100, reply: 800, typing: 30 };
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 500,
+        clientWidth: 400,
+        firstElementChild: mockListContent(),
+        scrollTo({ top }: ScrollToOptions) {
+            if (top !== undefined) this.scrollTop = top;
+        },
+        scrollTop: 0,
+    });
+    const ref = React.createRef<Handle>();
+    const app = (data: string[]) => (
+        <LegendList
+            data={data}
+            getFixedItemSize={(key) => heights[key] ?? 50}
+            initialScrollAtEnd
+            keyExtractor={(key) => key}
+            maintainScrollAtEnd={{ animated: true }}
+            maintainVisibleContentPosition
+            ref={ref}
+            renderItem={({ item }) => <span>{item}</span>}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(app(["a", "b", "reply", "typing"]), {
+            createNodeMock: ({ props }: { props: { className?: string } }) =>
+                props.className?.startsWith("legend-list-content-container") ? host.firstElementChild : host,
+        });
+    });
+    return {
+        advance: (ms: number) => act(() => clock.advance(ms)),
+        close: () => act(() => tree.unmount()),
+        offset: () => host.scrollTop,
+        show: (data: string[]) => act(() => tree.update(app(data))),
+        state: () => ref.current!.getState(),
+    };
+}
+
+test("slides to a reply that arrives above a typing indicator", () =>
+    withChat((chat) => {
+        chat.advance(2000);
+        expect(chat.offset()).toBe(430);
+        chat.show(["a", "b", "reply", "new", "typing"]);
+        expect(chat.offset()).toBe(430);
+        chat.advance(100);
+        expect(chat.offset()).toBeGreaterThan(430);
+        expect(chat.offset()).toBeLessThan(530);
+        chat.advance(1000);
+        expect(chat.offset()).toBe(530);
+    }));
+
+test("reports that it follows the end while it slides to a new last row", () =>
+    withChat((chat) => {
+        chat.advance(2000);
+        chat.show(["a", "b", "reply", "typing", "new"]);
+        chat.advance(100);
+        expect(chat.offset()).toBeLessThan(530);
+        expect(chat.state().isFollowingEnd).toBe(true);
+        chat.advance(1000);
+        expect(chat.offset()).toBe(530);
+        expect(chat.state().isFollowingEnd).toBe(true);
+    }));

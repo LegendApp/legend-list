@@ -2,7 +2,7 @@ import * as React from "react";
 import type { View, ViewProps } from "react-native";
 
 import type { TypedForwardRef, TypedMemo } from "@/types.internal";
-import { createContext, createElement, memo, useCallback, useContext } from "./reactHooks";
+import { createContext, createElement, memo, useCallback, useContext, useLayoutEffect, useRef } from "./reactHooks";
 
 type PositionState = {
     state: { layoutAdjustmentEpoch: number; scrollingTo: boolean };
@@ -57,7 +57,19 @@ export type PositionComponent = React.ComponentType<
 export function Position({
     component,
     value,
+    refView,
     ...props
-}: React.ComponentProps<PositionComponent> & { component: PositionComponent; value: PositionState }) {
-    return createElement(PositionContext.Provider, { value }, createElement(component, props));
+}: Omit<React.ComponentProps<PositionComponent>, "refView"> & {
+    component: PositionComponent;
+    refView: ((node: React.ComponentRef<typeof View> | null) => void) | null;
+    value: PositionState;
+}) {
+    // Reanimated never calls a ref callback that replaces the first one, so a row that moved to
+    // another index would keep its old one.
+    const node = useRef<React.ComponentRef<typeof View>>(null);
+    useLayoutEffect(() => {
+        refView?.(node.current);
+        return () => refView?.(null);
+    }, [refView, component]);
+    return createElement(PositionContext.Provider, { value }, createElement(component, { ...props, refView: node }));
 }
