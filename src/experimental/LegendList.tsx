@@ -482,6 +482,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
         measure();
+        // Rows have no padding of their own. The header, footer and separator can.
+        const extent = (entry: ResizeObserverEntry, row: unknown) =>
+            (!row && entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"]) || entry.contentRect[axis];
         const receive = (entries: ResizeObserverEntry[]) => {
             let revealed = false;
             // Scrolling or an animation can advance before every observer delivery. The mounted
@@ -505,7 +508,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     measure();
                     revealed = sizes.hidden;
                     sizes.hidden = false;
-                } else sizes.measure(entry.target, entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"] ?? size);
+                } else sizes.measure(entry.target, extent(entry, row));
             }
             controls.measureRows(current, measurements);
             // React removes the scroll listener while Suspense or Activity hides the list, so it can miss the last
@@ -522,7 +525,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             let change = 0;
             for (const entry of entries) {
                 const row = sizes.cells.get(entry.target);
-                const next = entry.contentRect[axis];
+                const next = extent(entry, row);
                 const top = entry.target === header.current;
                 const bottom = entry.target === footer.current && (props.maintainScrollAtEnd || props.alignItemsAtEnd);
                 if (top || bottom ? !next : !row || row.fixed) continue;
@@ -556,7 +559,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     held.push(node);
                 for (const el of held) live?.unobserve(el);
                 requestAnimationFrame(() => {
-                    for (const el of held) if (el === host.current || sizes.cells.has(el)) sizes.observer?.observe(el);
+                    for (const el of held)
+                        if (el === host.current || sizes.cells.has(el))
+                            sizes.observer?.observe(
+                                el,
+                                sizes.cells.get(el) === null ? { box: "border-box" } : undefined,
+                            );
                 });
             }
         });
@@ -681,7 +689,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         for (const node of [header.current, footer.current, sizes.separator]) {
             if (!node) continue;
             cells.set(node, null);
-            if (remeasure || !previous.has(node)) sizes.measure(node, node.getBoundingClientRect()[axis]);
+            if (!remeasure && previous.has(node)) continue;
+            // The rectangle keeps fractions, but a transform on an ancestor scales it.
+            const size = node.getBoundingClientRect()[axis];
+            const layout = (node as HTMLElement)[h ? "offsetWidth" : "offsetHeight"];
+            sizes.measure(node, abs(size - layout) >= 1 ? layout : size);
         }
         // A recycled element can keep the same dimensions while representing a new, unmeasured item.
         for (const [node, row] of previous) {

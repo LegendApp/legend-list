@@ -1107,12 +1107,14 @@ test("the first row starts below a header's own padding", () => {
     const observer = installManualObserver();
     const node = () => ({
         clientHeight: 200,
-        getBoundingClientRect: () => ({ height: 34, width: 320 }),
+        getBoundingClientRect: () => ({ height: header.offsetHeight * scale, width: 320 }),
         getClientRects: () => [{}],
+        offsetHeight: 34,
         scrollTop: 0,
     });
-    const host = Object.assign(new EventTarget(), node());
+    let scale = 0.5;
     const header = node();
+    const host = Object.assign(new EventTarget(), node());
     const content = mockListContent();
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
@@ -1139,9 +1141,12 @@ test("the first row starts below a header's own padding", () => {
             );
         });
         const length = () => ref.current!.getState().contentLength;
+        // A scaled parent, such as a dialog that opens, shrinks the rectangle but not the layout.
         expect(length()).toBe(34 + 150);
+        scale = 1;
         observer.resize(header, 10, 34);
         expect(length()).toBe(34 + 150);
+        header.offsetHeight = 50;
         observer.resize(header, 10, 50);
         expect(length()).toBe(50 + 150);
     } finally {
