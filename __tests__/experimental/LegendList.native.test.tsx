@@ -31,6 +31,23 @@ import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
+// The shared View mock drops refs. Rows measure through them as soon as they mount, as on Fabric.
+function measureViews(size: () => number | undefined) {
+    const mock = View as unknown as { render: (props: object, ref: React.Ref<unknown>) => React.ReactNode };
+    const { render } = mock;
+    mock.render = (props, ref) => React.createElement("View", { ...props, ref } as object);
+    const createNodeMock = () => ({
+        measure: (read: (...values: number[]) => void) => {
+            const height = size();
+            if (height !== undefined) read(0, 0, 300, height);
+        },
+    });
+    const restore = () => {
+        mock.render = render;
+    };
+    return { createNodeMock, restore };
+}
+
 test.each([false, true])("flows the empty component between the header and footer (horizontal: %s)", async (h) => {
     const start = h ? "paddingLeft" : "paddingTop";
     const items: string[] = [];
@@ -230,6 +247,105 @@ test.each([false, true])("includes content gaps between rows only (horizontal: %
         expect(ref.current!.getState().contentLength).toBe(154);
         act(() => tree.update(list(0)));
         expect(ref.current!.getState().contentLength).toBe(150);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([
+    [{}, 400],
+    [{ padding: 16 }, 368],
+    [{ paddingHorizontal: 16 }, 368],
+    [{ padding: 4, paddingLeft: 10, paddingRight: 20 }, 370],
+    [{ paddingEnd: 20, paddingStart: 10 }, 370],
+    [{ paddingHorizontal: 16, paddingStart: 0 }, 384],
+])("columns with a gap fill the width inside the content padding %j", (content, width) => {
+    const header = <Text>header</Text>;
+    const footer = <Text>footer</Text>;
+    const list = (gap: object, rtl?: boolean) => (
+        <LegendList
+            columnWrapperStyle={gap}
+            contentContainerStyle={content}
+            data={[1, 2, 3, 4, 5, 6]}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            ListFooterComponent={footer}
+            ListHeaderComponent={header}
+            numColumns={3}
+            renderItem={({ item }) => <Text>{item}</Text>}
+            rtl={rtl}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    // The style of the absolute view that the list wraps around this text.
+    const place = (child: unknown) => {
+        let node = tree.root.find((view) => view.type === Text && view.props.children === child).parent!;
+        while (StyleSheet.flatten(node.props.style)?.position !== "absolute") node = node.parent!;
+        return StyleSheet.flatten(node.props.style);
+    };
+    const check = (gap: number) => {
+        const column = (width - 2 * gap) / 3;
+        for (const [index, item] of [1, 2, 3].entries()) {
+            expect(place(item).start).toBeCloseTo(index * (column + gap), 5);
+            expect(place(item).width).toBeCloseTo(column, 5);
+        }
+        for (const edge of ["header", "footer"]) expect(place(edge).width).toBe("100%");
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ gap: 12 }));
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 400, width: 400 } } }),
+        );
+        check(12);
+        act(() => tree.update(list({ columnGap: 6, rowGap: 20 })));
+        check(6);
+        act(() => tree.update(list({ gap: 12 }, true)));
+        check(12);
+        // Without a gap the columns are shares of the padded row layer.
+        act(() => tree.update(list({ rowGap: 20 })));
+        expect(Number.parseFloat(place(3).width as string)).toBeCloseTo(100 / 3, 3);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([false, true])("a horizontal list measures its start and end padding (rtl: %s)", (rtl) => {
+    const ref = React.createRef<Handle>();
+    const list = (content: object) => (
+        <LegendList
+            contentContainerStyle={content}
+            data={[1, 2, 3]}
+            estimatedListSize={{ height: 320, width: 100 }}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ListHeaderComponent={<Text>header</Text>}
+            ref={ref}
+            renderItem={() => null}
+            rtl={rtl}
+            showImmediately
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const header = () => {
+        let node = tree.root.findByType(Text).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style).start;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ [rtl ? "paddingRight" : "paddingLeft"]: 10, paddingHorizontal: 20 }));
+        });
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(header()).toBe(10);
+        act(() => tree.update(list({ paddingEnd: 20, paddingHorizontal: 5, paddingStart: 10 })));
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(header()).toBe(10);
+        // The list adds the padding to its own offsets, so the host must not apply it again.
+        const host = StyleSheet.flatten(tree.root.findByType(ScrollView).props.contentContainerStyle);
+        expect(host).toMatchObject({ paddingEnd: 0, paddingStart: 0 });
     } finally {
         act(() => tree?.unmount());
     }
@@ -1238,6 +1354,46 @@ test("ignores the estimated iOS end until fixed rows reach the measured host end
     }
 });
 
+test("Android samples a synchronous fixed opening until the host confirms it", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let tree: ReactTestRenderer | undefined;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 40 }, (_, i) => i)}
+                    getFixedItemSize={() => 50}
+                    initialScrollIndex={10}
+                    keyExtractor={String}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const host = () => tree!.root.findByType(ScrollView).props;
+        const layout = { height: 300, width: 320 };
+        act(() => host().onLayout({ nativeEvent: { layout } }));
+        expect(host().onScroll).toBeFunction();
+        act(() =>
+            host().onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: 500 },
+                    contentSize: { height: 2000, width: 320 },
+                    layoutMeasurement: layout,
+                },
+            }),
+        );
+        act(() => clock.advance(32));
+        expect(host().onScroll).toBeUndefined();
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("updates the synchronous opening target when the host resizes", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
@@ -1330,6 +1486,7 @@ test.each([
     let tree!: ReactTestRenderer;
     const height = 661 + 1 / 3;
     const count = 100;
+    const rows = measureViews(() => total / count);
     try {
         act(() => {
             tree = TestRenderer.create(
@@ -1341,6 +1498,7 @@ test.each([
                     ref={ref}
                     renderItem={() => null}
                 />,
+                rows,
             );
         });
         const host = tree.root.findByType(ScrollView);
@@ -1366,6 +1524,51 @@ test.each([
         expect(layer().opacity).toBe(1);
     } finally {
         act(() => tree?.unmount());
+        rows.restore();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("keeps an iOS opening hidden until measured rows fill the screen", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let size: number | undefined;
+    const rows = measureViews(() => size);
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    estimatedItemSize={800}
+                    initialScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+                rows,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 700, width: 300 } } }));
+        const layer = () => tree.root.find((v) => v.type === View && v.props.style?.direction === "ltr").props.style;
+        // The estimated last row covers the screen, and iOS reports the offset before the row has a size.
+        const { contentLength, scroll } = ref.current!.getState();
+        act(() =>
+            host.props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: scroll },
+                    contentSize: { height: contentLength, width: 300 },
+                    layoutMeasurement: { height: 700, width: 300 },
+                },
+            }),
+        );
+        expect(layer().opacity).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        rows.restore();
         clock.restore();
         Object.assign(Platform, { OS: system });
     }
@@ -1375,6 +1578,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
     const clock = installFakeClock();
+    const rows = measureViews(() => 180);
     const ref = React.createRef<Handle>();
     const rendered = new Set<number>();
     const writes: number[] = [];
@@ -1418,6 +1622,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
                     }}
                     renderScrollComponent={(props) => <Host {...props} />}
                 />,
+                rows,
             );
         });
         act(() => surface.onLayout!({ nativeEvent: { layout: { height: 700, width: 300 } } } as never));
@@ -1437,6 +1642,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
         expect(Math.min(...rendered)).toBeGreaterThan(180);
     } finally {
         act(() => tree?.unmount());
+        rows.restore();
         clock.restore();
         Object.assign(Platform, { OS: system });
     }
@@ -1651,6 +1857,135 @@ test.each(["missing", "received", "drag"])("recovers an unacknowledged Android c
     }
 });
 
+test.each([false, true])(
+    "retries a fixed Android index until the vertical offset is reported (seeded %p)",
+    (seeded) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "android" });
+        const clock = installFakeClock();
+        const list = motionList(
+            {
+                estimatedListSize: seeded ? { height: 300, width: 300 } : undefined,
+                initialScrollIndex: 10,
+                maintainScrollAtEnd: false,
+            },
+            false,
+        );
+        try {
+            list.extent(1000);
+            act(() => clock.advance(48));
+            // Neither a late event from before the nudge nor a rounded one from it cancels the final write.
+            list.scroll(500);
+            list.scroll(Math.round(list.writes[0] * 2.5) / 2.5);
+            act(() => clock.advance(16));
+            expect(list.writes[1]).toBe(500);
+            list.scroll(500);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
+test("retries a dropped Android opening when the same rows refresh before the first layout", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let surface!: ScrollViewProps;
+    let tree!: ReactTestRenderer;
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+        surface = props;
+        React.useImperativeHandle(ref, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return null;
+    });
+    const app = () => (
+        <LegendList
+            data={Array.from({ length: 20 }, (_, i) => i)}
+            estimatedListSize={{ height: 300, width: 300 }}
+            getFixedItemSize={() => 50}
+            initialScrollIndex={10}
+            keyExtractor={String}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        act(() => tree.update(app()));
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        act(() => surface.onContentSizeChange!(300, 1000));
+        act(() => clock.advance(64));
+        expect(writes).toEqual([498, 500]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("an animated scroll from the first layout replaces an Android opening", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let surface!: ScrollViewProps;
+    let tree!: ReactTestRenderer;
+    const writes: { animated?: boolean; y: number }[] = [];
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            scrollTo: ({ animated, y }: { animated?: boolean; y: number }) => writes.push({ animated, y }),
+        }));
+        return null;
+    });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    estimatedListSize={{ height: 300, width: 300 }}
+                    getFixedItemSize={() => 50}
+                    initialScrollIndex={10}
+                    keyExtractor={String}
+                    onLayout={() => void ref.current!.scrollToOffset({ animated: true, offset: 600 })}
+                    ref={ref}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                />,
+            );
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        act(() => surface.onContentSizeChange!(300, 1000));
+        act(() => clock.advance(80));
+        expect(writes).toEqual([{ animated: true, y: 600 }]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("retries a dropped Android opening when the same rows refresh first", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ initialScrollIndex: 10, maintainScrollAtEnd: false }, false);
+    try {
+        list.extent(1000);
+        list.grow(0);
+        act(() => clock.advance(64));
+        expect(list.writes).toEqual([498, 500]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("waits for Android to mount keyboard padding before following the end", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
@@ -1738,6 +2073,69 @@ test.each(["ios", "android"])("follows the end when native content length arrive
         list.scroll(800, 1100);
         act(() => clock.advance(600));
         expect(list.writes).toEqual(writes);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test.each(["ios", "android"])("%s confirms a new end write, not the one before it", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    const wait = (ms: number) => act(() => clock.advance(ms));
+    try {
+        list.extent(1000);
+        list.grow(4);
+        list.extent(1200);
+        wait(32);
+        // The report is 100 short of the end. Its check is due after the next write.
+        list.scroll(800, 1200);
+        wait(80);
+        act(() => list.ref.current!.setItemSize("23", { height: 65, width: 300 }));
+        list.extent(1215);
+        wait(48);
+        list.scroll(900, 1215);
+        wait(300);
+        expect(list.ref.current!.getState().scroll).toBe(915);
+        expect(list.writes.at(-1)).toBe(915);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test("iOS keeps following the end when it reports an older offset before an end write lands", () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    const resize = (index: number, height: number) =>
+        act(() => list.ref.current!.setItemSize(String(index), { height, width: 300 }));
+    try {
+        list.grow(4);
+        list.extent(1200);
+        expect(list.writes.at(-1)).toBe(900);
+        list.scroll(700, 1200);
+        resize(23, 150);
+        list.scroll(900, 1300);
+        act(() => clock.advance(200));
+        expect(list.writes.at(-1)).toBe(1000);
+        list.scroll(1000, 1300);
+        const writes = list.writes.length;
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(writes);
+        // The reader can still leave the end.
+        list.run("onScrollBeginDrag");
+        list.scroll(700, 1300);
+        list.run("onScrollEndDrag", 700);
+        act(() => clock.advance(500));
+        resize(23, 200);
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(writes);
     } finally {
         list.unmount();
         clock.restore();
@@ -3998,6 +4396,213 @@ test("native insets extend the minimum without changing row alignment or excludi
     }
 });
 
+test("an RTL list ignores a scroll event that still reports the width from before its rows grew", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: () => {} }));
+        return null;
+    });
+    const app = (length: number) => (
+        <LegendList
+            data={Array.from({ length }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+            rtl
+        />
+    );
+    const scroll = (x: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: { contentOffset: { x }, contentSize: { width }, layoutMeasurement: { width: 300 } },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(20));
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        // An inverted host measures from the far end: logical 500 is native 1000 - 300 - 500.
+        scroll(200, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        // Six rows are added at the end, which is the native start. Logical 500 is now native 500.
+        act(() => tree!.update(app(26)));
+        scroll(500, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        scroll(500, 1300);
+        expect(ref.current!.getState().scroll).toBe(500);
+        // A rounded width is still current.
+        scroll(400, 1300.5);
+        expect(ref.current!.getState().scroll).toBe(600.5);
+        // Native stores a long width as a 32-bit float.
+        const total = 700_001 * 50;
+        act(() => tree!.update(app(700_001)));
+        expect(Math.abs(Math.fround(total) - total)).toBeGreaterThan(1);
+        scroll(total - 300 - 1000, Math.fround(total));
+        expect(Math.abs(ref.current!.getState().scroll - 1000)).toBeLessThan(5);
+    } finally {
+        act(() => tree?.unmount());
+        Platform.OS = previous;
+    }
+});
+
+test.each([
+    ["ios", true, -62],
+    ["ios", false, 0],
+    ["android", true, 0],
+] as const)("scrolls above zero only for an iOS host that allows overflow (%s, %s)", (os, allowed, top) => {
+    const previous = Platform.OS;
+    Platform.OS = os;
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    // The wrapper lets UIKit add the safe area. Neither the list's props nor scroll events describe that inset.
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            getScrollResponder: () => ({ props: { ...props, scrollToOverflowEnabled: allowed } }),
+            scrollTo: ({ y }: { y: number }) => writes.push(y),
+        }));
+        return null;
+    });
+    const app = (count = 100) => (
+        <LegendList
+            data={Array.from({ length: count }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            initialScrollIndex={40}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    const report = (y: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: 5000, width: 300 },
+                    layoutMeasurement: { height: 600, width: 300 },
+                },
+            } as never),
+        );
+    const run = (scroll: () => unknown) => {
+        writes.length = 0;
+        act(() => void scroll());
+        act(() => clock.advance(100));
+        const y = writes.at(-1)!;
+        report(y);
+        act(() => clock.advance(700));
+        return y;
+    };
+    const list = () => ref.current!;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 300 } } } as never));
+        report(2000);
+        act(() => clock.advance(2500));
+        expect(run(() => list().scrollToOffset({ animated: false, offset: -62 }))).toBe(top);
+        expect(list().getState().scroll).toBe(top);
+        // A later render must not pull the list back to zero.
+        writes.length = 0;
+        act(() => tree!.update(app(101)));
+        act(() => clock.advance(100));
+        expect(writes).toEqual([]);
+        expect(list().getState().scroll).toBe(top);
+
+        expect(run(() => list().scrollToOffset({ animated: false, offset: 0 }))).toBe(0);
+        expect(run(() => list().scrollToOffset({ animated: true, offset: -62 }))).toBe(top);
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0, viewOffset: 62 }))).toBe(top);
+        // Centering the first row asks for no space above it.
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0, viewPosition: 0.5 }))).toBe(0);
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0 }))).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Platform.OS = previous;
+    }
+});
+
+test.each([false, true])(
+    "a paged list keeps its item when a width change gives every row a new fixed size (rtl %p)",
+    (rtl) => {
+        const previous = Platform.OS;
+        Platform.OS = "android";
+        const clock = installFakeClock();
+        const ref = React.createRef<Handle>();
+        let tree: ReactTestRenderer | undefined;
+        let surface!: React.ComponentProps<typeof ScrollView>;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+            return null;
+        });
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        // A foldable, split view or rotation changes the list width, and with it every page.
+        const app = (width: number) => (
+            <LegendList
+                data={data}
+                getFixedItemSize={() => width}
+                horizontal
+                keyExtractor={String}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                rtl={rtl}
+            />
+        );
+        try {
+            act(() => {
+                tree = TestRenderer.create(app(300));
+            });
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 300 } } } as never));
+            act(() => {
+                void ref.current!.scrollToIndex({ animated: false, index: 10 });
+            });
+            // The host confirms the landing, and the reader stays on the page for a while.
+            const native = rtl ? 12000 - 300 - 3000 : 3000;
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x: native },
+                        contentSize: { width: 12000 },
+                        layoutMeasurement: { width: 300 },
+                    },
+                } as never),
+            );
+            act(() => clock.advance(3000));
+            expect(ref.current!.getState().scroll).toBe(3000);
+            act(() => tree!.update(app(180)));
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 180 } } } as never));
+            act(() => clock.advance(100));
+            // Item 10 again: 10 × 180 from the start, or measured from the far end of 40 × 180 when inverted.
+            expect(writes.at(-1)).toBe(rtl ? 40 * 180 - 180 - 1800 : 1800);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Platform.OS = previous;
+        }
+    },
+);
+
 test.each([false, true])(
     "retries row measurements after a hidden page swaps its data (horizontal %s)",
     (horizontal) => {
@@ -5517,5 +6122,318 @@ test("iOS ignores superseded masonry scroll corrections until a drag takes over"
     } finally {
         act(() => tree.unmount());
         Platform.OS = previous;
+    }
+});
+
+test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let tree!: ReactTestRenderer;
+    const writes: number[] = [];
+    let surface!: ScrollViewProps;
+    const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+        surface = props;
+        React.useImperativeHandle(ref, () => ({
+            measure: (read: (x: number, y: number, width: number, height: number) => void) => read(0, 0, 300, 300),
+            scrollTo: ({ x }: { x: number }) => writes.push(x),
+        }));
+        return <View>{props.children}</View>;
+    });
+    const opacities = () =>
+        tree.root
+            .findAll((node) => node.type === View && node.props.style?.opacity !== undefined)
+            .map((node) => node.props.style.opacity);
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: count }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    horizontal
+                    initialScrollIndex={0}
+                    keyExtractor={String}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    rtl
+                />,
+            );
+        });
+        const scroll = (x: number) =>
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x, y: 0 },
+                        contentSize: { height: 300, width: count * 50 },
+                        layoutMeasurement: { height: 300, width: 300 },
+                    },
+                } as any),
+            );
+        act(() => clock.advance(48));
+        if (count === 20) {
+            expect(opacities()).toContain(0);
+            // At density 2.5 a one-point nudge can round to less than the reveal tolerance.
+            scroll(Math.round(writes.at(-1)! * 2.5) / 2.5);
+            expect(opacities()).toContain(0);
+            act(() => clock.advance(16));
+            expect(writes.at(-1)).toBe(700);
+            scroll(700);
+        }
+        expect(opacities()).not.toContain(0);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("Android widens the last page without treating the clamp to its old end as a scroll", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+        return null;
+    });
+    const data = Array.from({ length: 40 }, (_, i) => i);
+    const app = (width: number) => (
+        <LegendList
+            data={data}
+            getFixedItemSize={() => width}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    const extent = (width: number) => act(() => surface.onContentSizeChange!(width, 600));
+    const layout = (width: number) =>
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width } } } as never));
+    const scroll = (x: number, content: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x },
+                    contentSize: { width: content },
+                    layoutMeasurement: { width },
+                },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(180));
+        });
+        layout(180);
+        extent(7200);
+        scroll(39 * 180, 7200, 180);
+        act(() => tree!.update(app(300)));
+        layout(300);
+        // The wider host mounts before its content, so Android moves back to the old end.
+        scroll(7200 - 300, 7200, 300);
+        expect(ref.current!.getState().scroll).toBe(39 * 300);
+        extent(12000);
+        act(() => clock.advance(32));
+        expect(writes.at(-1)).toBe(39 * 300);
+        scroll(39 * 300, 12000, 300);
+        // A reader without a drag can reach the new end before the next write goes out.
+        act(() => tree!.update(app(180)));
+        layout(180);
+        scroll(38 * 180, 7200, 180);
+        extent(7200);
+        act(() => tree!.update(app(300)));
+        layout(300);
+        extent(12000);
+        scroll(39 * 300, 12000, 300);
+        expect(ref.current!.getState().scroll).toBe(39 * 300);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Platform.OS = previous;
+    }
+});
+
+test.each(["before", "after"])(
+    "a resized iOS RTL list ignores its write for the old width (%s its commit)",
+    (order) => {
+        const previous = Platform.OS;
+        Platform.OS = "ios";
+        let time = 0;
+        const now = spyOn(performance, "now").mockImplementation(() => time);
+        const ref = React.createRef<Handle>();
+        let tree: ReactTestRenderer | undefined;
+        let surface!: React.ComponentProps<typeof ScrollView>;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+            return null;
+        });
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        const app = (width: number) => (
+            <LegendList
+                data={data}
+                getFixedItemSize={() => width}
+                horizontal
+                keyExtractor={String}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                rtl
+            />
+        );
+        const layout = (width: number) =>
+            surface.onLayout!({ nativeEvent: { layout: { height: 600, width } } } as never);
+        const scroll = (x: number, page: number) =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x },
+                    contentSize: { width: 40 * page },
+                    layoutMeasurement: { width: page },
+                },
+            } as never);
+        try {
+            act(() => {
+                tree = TestRenderer.create(app(300));
+            });
+            act(() => layout(300));
+            act(() => scroll(12000 - 300 - 3000, 300));
+            expect(ref.current!.getState().scroll).toBe(3000);
+            // The new pages commit before the host reports its new width, so this write still uses the old one.
+            act(() => tree!.update(app(180)));
+            const stale = 7200 - 300 - 1800;
+            expect(writes.at(-1)).toBe(stale);
+            if (order === "before")
+                act(() => {
+                    layout(180);
+                    scroll(stale, 180);
+                });
+            else {
+                act(() => layout(180));
+                act(() => scroll(stale, 180));
+            }
+            // UIKit can deliver no event for the corrected write.
+            expect(writes.at(-1)).toBe(7200 - 180 - 1800);
+            expect(ref.current!.getState().scroll).toBe(1800);
+            // UIKit also reports an ending for each write.
+            act(() =>
+                surface.onMomentumScrollEnd!({
+                    nativeEvent: { contentOffset: { x: stale }, contentSize: { width: 7200 } },
+                } as never),
+            );
+            expect(ref.current!.getState().scroll).toBe(1800);
+            expect(ref.current!.getState().distanceFromEnd).toBe(7200 - 180 - 1800);
+            // A later scroll to the same offset is the reader's.
+            time = 600;
+            act(() => scroll(stale, 180));
+            expect(ref.current!.getState().scroll).toBe(1920);
+            act(() => scroll(7200 - 180 - 1980, 180));
+            expect(ref.current!.getState().scroll).toBe(1980);
+        } finally {
+            act(() => tree?.unmount());
+            now.mockRestore();
+            Platform.OS = previous;
+        }
+    },
+);
+
+test("leaves overflow visible by default and updates item clipping on reassignment", () => {
+    const data = [0, 1, 2];
+    const renderItem = ({ item }: { item: number }) => <Text>{String(item)}</Text>;
+    const keyExtractor = (_item: number, index: number) => String(index);
+    const getFixedItemSize = () => 50;
+    const list = (clipItemOverflow?: boolean | ((item: number, index: number) => boolean), items = data) => (
+        <LegendList
+            clipItemOverflow={clipItemOverflow}
+            data={items}
+            getFixedItemSize={getFixedItemSize}
+            keyExtractor={keyExtractor}
+            recycleItems
+            renderItem={renderItem}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const overflow = (item: number) => {
+        let node = tree.root.find((label) => label.type === Text && label.props.children === String(item)).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style).overflow;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list());
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        expect(data.map(overflow)).toEqual([undefined, undefined, undefined]);
+        act(() => tree.update(list(true)));
+        expect(data.map(overflow)).toEqual(["hidden", "hidden", "hidden"]);
+        expect(tree.root.findByType(ScrollView).props).not.toHaveProperty("clipItemOverflow");
+        const shouldClip = (item: number, index: number) => item !== 1 && index !== 2;
+        act(() => tree.update(list(shouldClip)));
+        expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
+        act(() => tree.update(list(shouldClip, [1, 0, 2])));
+        expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
+        act(() => tree.update(list(false)));
+        expect(data.map(overflow)).toEqual([undefined, undefined, undefined]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([false, true])(
+    "macOS batches end growth until the next frame unless the reader scrolls away (%p)",
+    (leave) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "macos" });
+        const clock = installFakeClock();
+        const list = motionList({ synchronous: { getController: () => () => null } });
+        try {
+            list.grow(1);
+            list.grow(3);
+            expect(list.writes).toEqual([]);
+            if (leave) list.scroll(450, 1150);
+            act(() => clock.advance(64));
+            expect(list.writes).toEqual(leave ? [] : [850]);
+            expect(list.ref.current!.getState().scroll).toBe(leave ? 450 : 850);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
+test.each(["ios", "android"])("%s stops correcting a missed end after one retry", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now);
+    const list = motionList({ getFixedItemSize: undefined });
+    try {
+        list.extent(1000);
+        list.grow(4);
+        list.extent(1200);
+        // A mounted write may still be unconfirmed after the mount fallback expires.
+        if (os === "android") act(() => clock.advance(520));
+        expect(list.writes).toEqual([900]);
+        list.scroll(750, 1200);
+        act(() => clock.advance(160));
+        expect(list.writes).toEqual([900, 900]);
+        const count = list.writes.length;
+        list.scroll(750, 1200);
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(count);
+    } finally {
+        list.unmount();
+        now.mockRestore();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
     }
 });

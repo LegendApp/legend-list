@@ -2,6 +2,7 @@ import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { createDataSource } from "@/data-source";
 import { Geometry } from "@/experimental/Geometry";
+import { isNative } from "@/experimental/host";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 
@@ -602,3 +603,67 @@ test("offsets match a plain sum through measurements and edits that span many bl
         expect(geometry.at(top)).toBe(target);
     }
 });
+
+test("a tall final message does not inflate an otherwise accurate opening hint", () => {
+    const g = new Geometry({
+        data: new Array<number>(10000),
+        estimatedItemSize: 60,
+        estimateFromRows: "visible",
+        initialScrollAtEnd: true,
+    });
+    for (let i = 9990; i < 9999; i++) g.measure(i, 60);
+    g.measure(9999, 600);
+    g.learn(9990, 9999, 600);
+    expect(g.total).toBe(600540);
+});
+
+test("only nearby buffered browser rows inform an end opening", () => {
+    const g = new Geometry({
+        data: new Array<number>(100),
+        estimatedItemSize: 40,
+        estimateFromRows: "visible",
+        initialScrollAtEnd: true,
+    });
+    g.measure(1, 900);
+    for (let i = 96; i < 100; i++) g.measure(i, i < 98 ? 60 : 100);
+    g.learn(98, 99, 600);
+    expect(g.estimate).toBe(isNative ? 100 : 80);
+});
+
+test("a viewport-sized message and one regular row are not a representative sample", () => {
+    const g = new Geometry({
+        data: new Array<number>(119),
+        estimatedItemSize: 60,
+        estimateFromRows: "visible",
+        initialScrollAtEnd: true,
+    });
+    g.measure(117, 60);
+    g.measure(118, 600);
+    g.learn(117, 118, 600);
+    expect(g.total).toBe(7680);
+});
+
+if (isNative) {
+    function learnEnd(hint: number, sizes: number[], visible: number) {
+        const geometry = new Geometry({
+            data: new Array<number>(100),
+            estimatedItemSize: hint,
+            estimateFromRows: "visible",
+            initialScrollAtEnd: true,
+        });
+        geometry.measure(1, 900);
+        sizes.forEach((size, index) => geometry.measure(100 - sizes.length + index, size));
+        geometry.learn(100 - visible, 99, 600, true);
+        return geometry.estimate;
+    }
+
+    test("native mixed openings include adjacent measurements without crossing gaps", () => {
+        expect(learnEnd(60, [50, 90, 70, 110], 3)).toBe(80);
+        expect(learnEnd(60, [250, 80, 80, 80], 3)).toBe(80);
+    });
+
+    test("a high hint needs more than one tall row of evidence to come down", () => {
+        expect(learnEnd(120, [60, 60, 180, 60], 4)).toBe(120);
+        expect(learnEnd(120, [60, 60, 60, 60, 60, 60, 180], 7)).toBeCloseTo(660 / 8);
+    });
+}

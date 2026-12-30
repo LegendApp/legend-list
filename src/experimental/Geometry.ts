@@ -1,5 +1,6 @@
 import { PackedRows } from "@/core/packRows";
 import type { DataSourceOperation } from "@/types.base";
+import { isNative } from "./host";
 import { abs, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
 import { differs, layoutSize, sameValues } from "./validation";
@@ -386,6 +387,17 @@ export class Geometry<T> {
                 if (match.cell) retain(i, match.cell);
             }
         }
+        // Carry adjusted whole rows only after rebuilding the packed geometry.
+        if (
+            carry &&
+            this.columns > 1 &&
+            previous.free &&
+            this.columns === previous.columns &&
+            this.estimate === previous.estimate
+        ) {
+            this.free = min(previous.free, this.count - this.samples);
+            this.above = previous.above;
+        }
         for (const prior of anchors) {
             const index = pending.get(prior.key)?.index ?? this.follow(prior.key, prior.index, shift, true);
             if (index !== undefined) return { index, prior };
@@ -534,13 +546,17 @@ export class Geometry<T> {
         if (group + 1 < j && blocks[group].start <= row && blocks[group + 1].start > row) return group;
         return lastWhere(j, (m) => blocks[m].start <= row);
     }
-    private raw(i: number): Cell | undefined {
-        const b = this.cells[this.find(i, this.cells)];
+    private raw(i: number, blocks = this.cells): Cell | undefined {
+        const b = blocks[this.find(i, blocks)];
         // Safari is slow to read past the end of an array.
         if (b && i < b.start + b.rows.length) return b.rows[i - b.start];
     }
     size(i: number) {
-        return this.raw(i)?.size ?? (this.free && this.unmeasured(i) < this.free ? this.above : this.estimate);
+        const cell = this.raw(i);
+        if (cell) return cell.size;
+        // A partially measured row uses the same fallback as fitRow for remaining cells.
+        if (!this.free || (this.columns > 1 && this.raw(this.row(i), this.blocks))) return this.estimate;
+        return this.unmeasured(i) < this.free ? this.above : this.estimate;
     }
 
     // Set a grid row to its tallest cell.
@@ -549,7 +565,7 @@ export class Geometry<T> {
         const end = this.first(row + 1);
         for (let i = this.first(row); i < end; i++) {
             if (i === this.prefix && i <= until) this.resolve(this.prefix++, undefined, undefined, true);
-            height = max(height, this.size(i));
+            height = max(height, this.raw(i)?.size ?? this.estimate);
         }
         return this.write(row, this.shared(height));
     }
@@ -591,11 +607,23 @@ export class Geometry<T> {
         this.fixedRows[bucket] = cell;
         return cell;
     }
-    measure(index: number, size: number, key?: string, time = this.stale + 1, filling?: boolean) {
+    measure(index: number, size: number, key?: string, time?: number, filling?: boolean) {
         if (index < 0 || index >= this.length || !(size >= 0 && size < Infinity)) return false;
         this.byKey?.set(key ?? this.key(index), size);
-        const cell = this.shared(size, time, key);
-        return this.write(index, cell, this.cells) || (!filling && this.columns > 1 && this.fitRow(this.row(index)));
+        const samples = this.samples;
+        let changed = this.write(index, this.shared(size, time, key), this.cells);
+        if (this.columns > 1 && !filling) changed = this.fitRow(this.row(index));
+        // Consume the adjusted estimate when its row measures, before it can move to an appended row.
+        // Restoring a cached measurement already accounted for in the prefix does not consume it again.
+        if (
+            this.free &&
+            (!isNative || this.inputs.synchronous || this.columns > 1) &&
+            time === undefined &&
+            this.samples !== samples &&
+            (this.free === this.count - samples || this.unmeasured(index) < this.free)
+        )
+            this.free--;
+        return changed;
     }
     private write(row: number, cell: Cell, blocks = this.blocks) {
         let j = this.find(row, blocks),
@@ -640,7 +668,30 @@ export class Geometry<T> {
         return this.place(this.count, this.samples, this.sum) - (this.count ? this.gap : 0);
     }
 
-    learn(start = -1, end = start, height = Infinity) {
+    // Before holding the opening offset, estimate unknown rows from their measured siblings.
+    learnGridEnd(start: number, height: number) {
+        if (this.free || !this.inputs.estimateFromRows || start < 0 || this.samples === this.count) return false;
+        const first = this.row(start);
+        const count = this.count - first;
+        if (count < 3 || !first) return false;
+        let sum = 0;
+        let largest = 0;
+        for (let row = first; row < this.count; row++) {
+            const size = this.raw(row, this.blocks)?.size;
+            if (!size) return false;
+            sum += size;
+            largest = max(largest, size);
+        }
+        // Require evidence beyond one tall row and enough rows to represent a screen.
+        if (sum - largest <= (count - 1) * this.estimate || sum / count > height / 3) return false;
+        this.free = this.count - this.samples;
+        this.above = min(sum / count, this.estimate * 2);
+        this.revision++;
+        this.dirty = 0;
+        return true;
+    }
+
+    learn(start = -1, end = start, height = Infinity, fillsFromEnd = false) {
         let next: number;
         const mode = this.inputs.estimateFromRows;
         if (this.columns !== 1) return false;
@@ -651,7 +702,16 @@ export class Geometry<T> {
             next = this.sum / this.positive;
         } else {
             if (this.sampled || mode !== "visible" || start < 0 || end <= start) return false;
+            const openingEnd = end === this.length - 1 && this.inputs.initialScrollAtEnd && !this.fixed;
+            // Include up to one adjacent screen already measured by the browser. Stop at gaps
+            // so distant cached rows cannot influence the opening estimate.
+            if (openingEnd && !isNative) {
+                const earliest = max(0, start - (end - start + 1));
+                while (start > earliest && this.known(start - 1) !== undefined) start--;
+            }
+            const first = start;
             let count = 0,
+                matches = 0,
                 largest = 0,
                 sum = 0;
             for (; start <= end; start++) {
@@ -659,16 +719,36 @@ export class Geometry<T> {
                 if (size === undefined) return false;
                 if (size > 0 && (!this.variable || this.variable.has(start))) {
                     count++;
+                    if (openingEnd && abs(size - this.estimate) <= 1) matches++;
                     sum += size;
                     largest = max(largest, size);
                 }
             }
             if (count < 2) return false;
             this.sampled = true;
+            // Do not extrapolate a few unusual messages when most visible rows confirm the hint.
+            if (matches && (matches * 2 > count || largest >= height)) return false;
+            const mixed = openingEnd && fillsFromEnd && count >= 3 && largest > sum / count;
+            if (mixed) {
+                // Use the contiguous part of this opening batch, never a distant cached window.
+                const earliest = max(0, first - (end - first + 1));
+                for (let i = first - 1; i >= earliest; i--) {
+                    const size = this.known(i);
+                    if (size === undefined) break;
+                    if (size > 0) {
+                        count++;
+                        sum += size;
+                        largest = max(largest, size);
+                    }
+                }
+            }
             next = sum / count;
-            // A few short rows beside a tall one can underestimate the whole list
-            // and reduce how far ahead we render. Keep the hint when the sample straddles it.
-            if (next < this.estimate && largest > this.estimate) return false;
+            // When sizes span the hint, require a total shortfall larger than the tallest row.
+            if (next < this.estimate && largest > this.estimate) {
+                if (!mixed || this.estimate * count - sum <= largest) return false;
+            }
+            // Count the hint as one more row when a tall row dominates the sample.
+            if (mixed && largest > this.estimate && largest > 2 * next) next = (sum + this.estimate) / (count + 1);
             if (abs(next - this.estimate) <= 1) return false;
         }
         if (next > height * 2 || abs(next - this.estimate) < (this.free ? next / 50 : 0.01)) return false;
@@ -677,10 +757,24 @@ export class Geometry<T> {
         this.dirty = 0;
         return true;
     }
+    // At the end of the list all unknown rows precede the anchor, including any in the opening window.
+    holdTotal(total: number) {
+        const unknown = this.count - this.samples;
+        if (!unknown) return;
+        const above = (total - this.sum - (this.count - 1) * this.gap) / unknown;
+        const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
+        // A later batch can invalidate the adjustment made before the visible rows were sampled.
+        this.free = above > this.estimate / (rising ? 4 : 3) && above < this.estimate * 3 ? unknown : 0;
+        this.above = this.free ? above : this.estimate;
+        this.dirty = 0;
+    }
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
     // during native deceleration, which can end the fling. Limit the adjustment so the scrollbar stays usable.
     hold(index: number, top: number, first?: number, at = index) {
-        if (this.columns !== 1 || !this.sampled || this.inputs.synchronous === "macos") return;
+        if (this.columns > 1) {
+            if (first !== undefined || index >= this.length) return;
+            if (!this.free) this.above = this.estimate;
+        } else if (!this.sampled) return;
         const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
         if (first !== undefined) {
             // At the initial position, the rows before the target can belong to a different section.
@@ -711,8 +805,8 @@ export class Geometry<T> {
     private place(rows: number, known: number, sum: number) {
         const unknown = rows - known;
         const { above, estimate, free } = this;
-        const end = sum + rows * this.gap + unknown * estimate;
-        return free ? end + min(unknown, free) * (above - estimate) : end;
+        const adjusted = min(unknown, free);
+        return sum + rows * this.gap + (unknown - adjusted) * estimate + adjusted * above;
     }
     // The offset of a row, or the row at an offset.
     private position(target: number, byHeight?: boolean) {
@@ -747,29 +841,37 @@ export class Geometry<T> {
                 sum += a[i - 1].top;
             }
         }
+        const block = a[n];
+        if (!byHeight) {
+            // Sum known heights first so a fractional estimate is multiplied once, as in total.
+            if (block) {
+                const length = min(block.rows.length, target - block.start);
+                for (let i = 0; i < length; i++) {
+                    const cell = block.rows[i];
+                    if (cell) {
+                        known++;
+                        sum += cell.size;
+                    }
+                }
+            }
+            this.unknown = target - known;
+            return this.place(target, known, sum);
+        }
         let row = 0;
         let unknown = 0;
         let y = 0;
-        // Only unmeasured rows can precede the first block.
-        const b = byHeight && !n && a.length && this.place(a[0].start, 0, 0) > target ? undefined : a[n];
-        if (b) {
-            const { rows, start } = b;
+        if (block && (n || this.place(block.start, 0, 0) <= target)) {
+            const { rows, start } = block;
             unknown = start - known;
             y = this.place(start, known, sum);
-            const length = byHeight ? rows.length : min(rows.length, target - start);
-            for (; row < length; row++) {
+            for (; row < rows.length; row++) {
                 const cell = rows[row];
                 const next = y + gap + (cell ? cell.size : unknown < free ? above : estimate);
-                if (byHeight && next > target) return start + row;
+                if (next > target) return start + row;
                 if (!cell) unknown++;
                 y = next;
             }
             row += start;
-        }
-        // Only unmeasured rows remain before the next block. The first of them can use the size above the reader.
-        if (!byHeight) {
-            this.unknown = unknown + target - row;
-            return y - this.place(row, row - unknown, 0) + this.place(target, row - unknown, 0);
         }
         const first = max(0, free - unknown);
         const rest = target - y - first * (above + gap);
@@ -796,6 +898,14 @@ export class Geometry<T> {
     }
     left(index: number) {
         return this.columns > 1 ? (`${(this.column(index) * 100) / this.columns}%` as const) : "0%";
+    }
+    sameSpans(previous: Geometry<T>) {
+        if (!previous.free || !previous.packing || !this.packing) return false;
+        const length = min(previous.length, this.length);
+        for (let i = 0; i < length; i++) {
+            if (previous.packing.span[i] !== this.packing.span[i]) return false;
+        }
+        return true;
     }
     span(index: number) {
         return this.packing?.span[index] ?? 1;

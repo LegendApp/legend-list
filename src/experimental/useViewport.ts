@@ -35,8 +35,8 @@ type Common<T> = Omit<
     positionComponentInternal?: unknown;
     hasItemLayoutAnimationInternal?: boolean;
     anchoredEndSpaceOwnerInternal?: "list" | "scroll";
-    /** The end inset a custom scroll component has yet to apply. The content holds its space until then. */
-    pendingContentInsetEndInternal?: number;
+    /** End inset until the scroll component reports its own. */
+    initialContentInsetEndInternal?: number;
     contentInset?: Partial<import("@/types.base").Insets>;
 };
 type Info<T> = { index: number; extraData: unknown; type: string | undefined; item: T };
@@ -134,7 +134,8 @@ export function CustomScroll<P>({ render, options }: { render: (props: P) => Rea
     return render(options);
 }
 
-type Padding = Partial<Record<"padding" | "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom", unknown>>;
+type PaddingEdge = "Left" | "Right" | "Top" | "Bottom" | "Start" | "End";
+type Padding = Partial<Record<"padding" | `padding${PaddingEdge}`, unknown>>;
 
 // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
 export function useContentGap<P extends { horizontal?: boolean | null; columnWrapperStyle?: unknown }>(
@@ -163,8 +164,10 @@ export function contentPadding(
 ) {
     const x = horizontalPadding ?? style?.padding;
     const y = verticalPadding ?? style?.padding;
-    const left = Number(style?.paddingLeft ?? x) || 0;
-    const right = Number(style?.paddingRight ?? x) || 0;
+    // As in Yoga, a start or end edge wins over the side it resolves to.
+    const { paddingStart: start, paddingEnd: end } = style ?? {};
+    const left = Number((rtl ? end : start) ?? style?.paddingLeft ?? x) || 0;
+    const right = Number((rtl ? start : end) ?? style?.paddingRight ?? x) || 0;
     const top = Number(style?.paddingTop ?? y) || 0;
     const bottom = Number(style?.paddingBottom ?? y) || 0;
     return horizontal
@@ -176,11 +179,25 @@ export function contentPadding(
 const layoutNames =
     "keyExtractor viewabilityConfigCallbackPairs viewabilityConfig getFixedItemSize stickyHeaderIndices onItemSizeChanged columnWrapperStyle stickyHeaderConfig getItemType itemsAreEqual maintainVisibleContentPosition experimental_hideItemsUntilMeasured recycleItems hasItemLayoutAnimationInternal initialScrollAtEnd overrideItemLayout positionComponentInternal initialScrollOffset initialScrollIndex rtl maintainScrollAtEndThreshold anchoredEndSpace alignItemsAtEnd numColumns maintainScrollAtEnd estimatedItemSize dataVersion";
 type Names<S extends string> = S extends `${infer Name} ${infer Rest}` ? Name | Names<Rest> : S;
-const layoutKeys = layoutNames.split(" ") as Names<typeof layoutNames>[];
+type LayoutKey = Names<typeof layoutNames>;
+const layoutKeys = layoutNames.split(" ") as LayoutKey[];
+
+// The viewport reads the same props that invalidate its layout.
+export type LayoutProps<T> = Pick<
+    ListProps<T>,
+    | LayoutKey
+    | "alwaysRender"
+    | "dataKey"
+    | "drawDistance"
+    | "estimatedListSize"
+    | "extraData"
+    | "horizontal"
+    | "showImmediately"
+>;
 const listKeys = new Set<string>(
     (
         layoutNames +
-        " onReady onViewableItemsChanged refreshing onRefresh showImmediately onLayout progressViewOffset renderItem refScrollView renderScrollComponent drawDistance dataKey experimental_adaptiveRender alwaysRender onFirstVisibleItemChanged onUserScroll contentContainerClassName data onMetricsChange onLoad extraData onScroll children useWindowScroll contentContainerStyle scrollElement synchronous onStickyHeaderChange snapToIndices contentInsetEndAdjustment dataSource"
+        " onReady onViewableItemsChanged refreshing onRefresh showImmediately onLayout progressViewOffset renderItem refScrollView renderScrollComponent drawDistance dataKey experimental_adaptiveRender alwaysRender onFirstVisibleItemChanged onUserScroll contentContainerClassName data onMetricsChange onLoad extraData onScroll children useWindowScroll contentContainerStyle scrollElement synchronous clipItemOverflow onStickyHeaderChange snapToIndices contentInsetEndAdjustment dataSource"
     ).split(" "),
 );
 export function hostProps<P extends object>(props: P) {
@@ -208,6 +225,7 @@ export function useViewport<T>(
         minSize,
         seedRows,
         placing,
+        fillsFromEnd,
         ios,
         inverted,
         nativeAnchor,
@@ -219,6 +237,7 @@ export function useViewport<T>(
         minSize?: unknown;
         seedRows?: boolean;
         placing?: boolean;
+        fillsFromEnd?: boolean;
         ios?: boolean;
         inverted?: boolean;
         nativeAnchor?: ListInputs<T>["nativeAnchor"];
@@ -298,9 +317,8 @@ export function useViewport<T>(
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = isNative && ios ? props.contentInset : undefined;
-        const inset =
-            (report?.[end] ?? props.pendingContentInsetEndInternal ?? native?.[end] ?? 0) +
-            max(0, props.contentInsetEndAdjustment ?? 0);
+        const external = report === undefined ? props.initialContentInsetEndInternal : report?.[end];
+        const inset = (external ?? native?.[end] ?? 0) + max(0, props.contentInsetEndAdjustment ?? 0);
         const outside = isNative && props.anchoredEndSpaceOwnerInternal !== "scroll" && !inverted;
         return {
             insetEnd: paddingEnd,
@@ -334,6 +352,7 @@ export function useViewport<T>(
     }
     const [viewport] = useState(() => {
         const view = new Viewport<T>();
+        if (isNative) view.fillsFromEnd = fillsFromEnd;
         const initial = props.initialScrollIndex;
         // Android can still be settling an interior target when the first scroll starts.
         const keepBuffer =
@@ -352,6 +371,7 @@ export function useViewport<T>(
         if (seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
+    if (isNative) viewport.fillsFromEnd = fillsFromEnd;
     const [stream] = useState((): Stream<T> => {
         // Avoid mounting a screenful of variable rows before the host can report its height.
         // The native end offset still applies when the measured window mounts.
@@ -362,25 +382,6 @@ export function useViewport<T>(
         return { frame: height || seeded ? viewport.frame : { generation: 0, rows: [], total: 0 } };
     });
     const [, renderList] = useState<Frame<T>>();
-    // A suspended fill must leave the committed empty viewport and its subscriptions intact.
-    const filling = !!(showImmediately && height && listLength({ data, dataSource }) && !viewport.geometry.length);
-    let { frame } = stream;
-    if (filling) {
-        const draft = new Viewport<T>();
-        draft.drawLimit = viewport.drawLimit;
-        frame = draft.update(layout());
-    }
-    const slots = useMemo(() => {
-        if (!props.recycleItems) return;
-        const pool = new Slots<T>(viewport);
-        pool.assign(frame);
-        return pool;
-    }, [!!props.recycleItems, !!(showImmediately && listLength({ data, dataSource }))]);
-    const activeSlots = useRef(slots);
-    useLayoutEffect(() => {
-        activeSlots.current = slots;
-        if (!filling) slots?.assign(viewport.frame, isNative ? undefined : stream.place?.(viewport, stream.frame));
-    }, [slots]);
     const publish = useCallback((next: Frame<T>) => {
         // Placing the group matters even when rows are not recycled.
         const origin = isNative ? undefined : stream.place?.(viewport, next);
@@ -398,6 +399,27 @@ export function useViewport<T>(
             owner.mode = props.experimental_adaptiveRender?.initialMode ?? "normal";
         return owner;
     });
+    const edges = offsets(controls.inset);
+    // A suspended fill must leave the committed empty viewport and its subscriptions intact.
+    const filling = !!(showImmediately && height && listLength({ data, dataSource }) && !viewport.geometry.length);
+    let { frame } = stream;
+    if (filling) {
+        const draft = new Viewport<T>();
+        if (isNative) draft.fillsFromEnd = fillsFromEnd;
+        draft.drawLimit = viewport.drawLimit;
+        frame = draft.update(layout(edges));
+    }
+    const slots = useMemo(() => {
+        if (!props.recycleItems) return;
+        const pool = new Slots<T>(viewport);
+        pool.assign(frame);
+        return pool;
+    }, [!!props.recycleItems, !!(showImmediately && listLength({ data, dataSource }))]);
+    const activeSlots = useRef(slots);
+    useLayoutEffect(() => {
+        activeSlots.current = slots;
+        if (!filling) slots?.assign(viewport.frame, isNative ? undefined : stream.place?.(viewport, stream.frame));
+    }, [slots]);
     useEffect(() => {
         const widen = () => {
             // An empty list keeps the small buffer, so rows that arrive later also paint first.
@@ -412,7 +434,6 @@ export function useViewport<T>(
         let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);
     }, [height > 0, !viewport.geometry.length, sourceKey]);
-    const edges = offsets(controls.inset);
     const sync = () => {
         access.current = data;
         if (isDev) diagnostics!.props(props, controls.props);
