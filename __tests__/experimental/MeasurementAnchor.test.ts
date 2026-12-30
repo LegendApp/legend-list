@@ -333,3 +333,79 @@ test.each(["expired", "opted out", "async", "scrolled", "seek", "append"])("keep
     else if (state === "scrolled") expect(v.scroll).toBeCloseTo(prior, 4);
     else expect(v.endOffset).toBeGreaterThan(start + 100);
 });
+
+test.each([
+    [10, -50, 0],
+    [11, 0, 0],
+    [49, 0, 0],
+    // A short scroll reuses the mounted rows.
+    [10, -50, 5],
+    [49, 0, 5],
+])("a row cut off by %i pt that collapses moves the rows below by %i pt (after a %i pt scroll)", (cut, moved, step) => {
+    const v = new Viewport<number>();
+    v.update({
+        height: 400,
+        inputs: {
+            data,
+            drawDistance: 250,
+            estimatedItemSize: 50,
+            keyExtractor: String,
+            maintainVisibleContentPosition: true,
+            native: true,
+        },
+    });
+    v.drawLimit = Infinity;
+    v.update({ frame: v.frame, measurements: v.frame.rows.map((row) => [row, 50]) });
+    v.update({ observed: 100 + cut - step });
+    v.update({ frame: v.frame, measurements: v.frame.rows.map((row) => [row, 50]) });
+    if (step) v.update({ observed: 100 + cut });
+    const position = () => v.geometry.offset(8) - v.scroll;
+    const before = position();
+    v.update({ frame: v.frame, measurements: [[v.frame.rows.find((row) => row.index === 2)!, 0]] });
+    expect(position() - before).toBe(moved);
+});
+
+test("a growing reply above a typing indicator leaves the screen to an animated follow", () => {
+    const v = new Viewport<number>();
+    const heights = [50, 50, 800, 30];
+    v.update({
+        height: 500,
+        inputs: {
+            data: [0, 1, 2, 3],
+            drawDistance: 250,
+            estimatedItemSize: 50,
+            keyExtractor: String,
+            maintainScrollAtEnd: { animated: true },
+            maintainVisibleContentPosition: true,
+        },
+    });
+    v.drawLimit = Infinity;
+    v.update({ frame: v.frame, measurements: v.frame.rows.map((row) => [row, heights[row.index]!]) });
+    v.update({ observed: 430 });
+    v.opening = 0;
+    v.animate = undefined;
+    v.update({ frame: v.frame, measurements: [[v.frame.rows.find((row) => row.index === 2)!, 900]] });
+    expect(v.scroll).toBe(430);
+    expect(v.animate as unknown).toEqual({ end: true });
+});
+
+test("a cut-off row without a fixed size keeps the fixed rows below it still", () => {
+    const v = new Viewport<number>();
+    v.drawLimit = Infinity;
+    v.update({
+        height: 400,
+        inputs: {
+            data,
+            drawDistance: 250,
+            estimatedItemSize: 50,
+            getFixedItemSize: (item) => (item === 5 ? undefined : 50),
+            keyExtractor: String,
+            maintainVisibleContentPosition: true,
+        },
+    });
+    v.update({ frame: v.frame, measurements: v.frame.rows.map((row) => [row, 50]) });
+    v.update({ observed: 280 });
+    const before = v.geometry.offset(6) - v.scroll;
+    v.update({ frame: v.frame, measurements: [[v.frame.rows.find((row) => row.index === 5)!, 0]] });
+    expect(v.geometry.offset(6) - v.scroll).toBe(before);
+});

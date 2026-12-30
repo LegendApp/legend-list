@@ -617,6 +617,16 @@ export class Viewport<T> {
         return this.geometry.at(this.scroll - this.leading + (this.inputs.anchorOffset ?? 0));
     }
 
+    // Like a data change, skip rows that start more than ten pixels above the viewport when another row is on screen.
+    private get resizeAnchor() {
+        const { geometry, height, inputs, leading, scroll, visible } = this;
+        if (inputs.anchorOffset) return visible;
+        const top = scroll - leading;
+        let next = visible;
+        while (next < geometry.length && geometry.offset(next) < top - 10) next++;
+        return next < geometry.length && geometry.offset(next) < top + height ? next : visible;
+    }
+
     private measure(measurements: Measurement<T>[], anchor: number, follow?: boolean) {
         const { geometry, inputs, frame } = this;
         let { end, start } = this;
@@ -797,8 +807,10 @@ export class Viewport<T> {
         // A window can arrive between a data change or scroll event and measurement of its new rows.
         const hostUpdate = isNative && "generation" in change;
         const windowUpdate = hostUpdate && "window" in change && !("prepare" in change);
+        // Growth at the end must not move the screen before an animated follow starts.
+        const visible = () => (measured && !follow ? this.resizeAnchor : this.visible);
         if (!measured && !hostUpdate) this.overlap = undefined;
-        else if (this.overlap === -1) this.overlap = this.visible;
+        else if (this.overlap === -1 || (measured && this.overlap === this.visible)) this.overlap = visible();
 
         if (input) {
             const next = input.inputs;
@@ -863,7 +875,7 @@ export class Viewport<T> {
                 this.held?.index ??
                 (this.anchorFromEnd && bottom > 0
                     ? previous.lastAt(bottom - 0.001)
-                    : measurementAnchor(this, this.overlap ?? this.visible));
+                    : measurementAnchor(this, this.overlap ?? visible()));
             const landing = this.aimed && this.needsRows();
             const moved = this.measure(measured.measurements, anchor, follow);
             if (moved === undefined) return this.frame;

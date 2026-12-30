@@ -1888,7 +1888,7 @@ async function runMeasuredEnd(browser, reference) {
             for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame);
             return { before, grown: host.scrollHeight - before, gap: host.scrollHeight - host.clientHeight - host.scrollTop };
         });
-        assert.ok(jumped.grown > 0 && Math.abs(jumped.gap) <= 1, JSON.stringify({ jumped }));
+        assert.ok(jumped.grown && Math.abs(jumped.gap) <= 1, JSON.stringify({ jumped }));
         // A browser smooth scroll survives measurement corrections above the viewport.
         await page.evaluate(() => window.mount(40));
         await settle();

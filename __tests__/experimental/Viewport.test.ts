@@ -599,7 +599,7 @@ describe("experimental viewport", () => {
 
     test("preserves the pixel inside a key through resize, prepend and removal", () => {
         const viewport = setup();
-        const frame = viewport.update({ observed: 517 });
+        const frame = viewport.update({ observed: 507 });
         const anchor = frame.rows.find((row) => row.item === 10)!;
         viewport.update({
             frame,
@@ -608,13 +608,13 @@ describe("experimental viewport", () => {
                 [anchor, 75],
             ],
         });
-        expect(viewport.scroll).toBe(592);
+        expect(viewport.scroll).toBe(582);
         const after = viewport.update({ height: 200, inputs: { ...inputs, data: [-2, -1, ...inputs.data] } });
         expect(after.total).toBe(5200);
-        expect(viewport.scroll).toBe(692);
+        expect(viewport.scroll).toBe(682);
         expect(after.rows.find((row) => row.item === 10)?.slot).toBe(anchor.slot);
         viewport.update({ height: 200, inputs: { ...inputs, data: inputs.data.slice(10) } });
-        expect(viewport.scroll).toBe(17);
+        expect(viewport.scroll).toBe(7);
         expect(viewport.frame.total).toBe(4525);
     });
 
