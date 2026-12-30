@@ -31,6 +31,8 @@ const { outputFiles } = await esbuild.build({
         window.render = (name) => {
             if (name === "content") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }} />);
             if (name === "children") root.render(<LegendList key={name} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }}>{rows(4, () => 40).map((item) => <Row item={item} key={item.id} />)}</LegendList>);
+            if (name === "shadows") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={style}
+                renderItem={({ item }) => item.id === 1 ? <div data-row={1} style={{ boxShadow: "0 0 0 10px rgb(255, 0, 0)", height: 40, margin: "0 20px" }} /> : <Row item={item} />} />);
             if (name === "wrap") {
                 const text = "words that wrap onto fewer lines in a wider list ".repeat(4);
                 // Resize without a render, as when the user drags a sidebar.
@@ -267,6 +269,21 @@ await check("a new row that starts on the first screen row never covers the next
         }),
     );
     assert.equal(result.overlap, 0);
+});
+await check("a row's shadow shows past the edges of its box", async (page) => {
+    await page.evaluate(() => render("shadows"));
+    await settle(page);
+    // One pixel into the shadow, over the row above. A clipped shadow leaves it white.
+    const pixel = await page.screenshot({ clip: { height: 1, width: 1, x: 150, y: 35 } });
+    const color = await page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = data;
+        await image.decode();
+        const context = document.createElement("canvas").getContext("2d");
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(0, 0, 1, 1).data];
+    }, `data:image/png;base64,${pixel.toString("base64")}`);
+    assert.deepEqual(color, [255, 0, 0, 255]);
 });
 await check("text rows that get shorter as the list gets wider keep the end in the same frame", async (page) => {
     await page.evaluate(() => render("wrap"));

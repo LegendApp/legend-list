@@ -47,6 +47,7 @@
 - Fix: On web, a list sized by its content, such as one with `maxHeight`, shows its rows again.
 - Fix: On web, in a list whose content is longer than its own scroll area, a row or header that changes height moves the rows below it in the same frame, and a tall row that mounts above the screen no longer covers it for a frame.
 - Fix: On web, a footer that changes together with the rows no longer leaves the list short of its end for a frame.
+- Fix: On web, rows no longer clip shadows, focus rings and other content drawn outside their box.
 - Fix: On web, a new `onScroll` callback during a scroll event no longer loses the event.
 - Fix: On web, rows kept with `alwaysRender` stay in item order in the document.
 - Fix: On web, `maintainScrollAtEnd: { animated: true }` slides to a message that arrives above a typing indicator instead of jumping, and `isFollowingEnd` stays true during the slide.
