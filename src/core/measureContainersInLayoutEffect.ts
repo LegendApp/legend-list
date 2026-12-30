@@ -11,6 +11,7 @@ import {
 import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 import { getId } from "@/utils/getId";
+import { roundSize } from "@/utils/helpers";
 
 export function measureContainersInLayoutEffect(
     ctx: StateContext,
@@ -31,6 +32,8 @@ export function measureContainersInLayoutEffect(
             const size = measureContainerLayoutSize(element);
             if (!size) continue;
             setContainerLayoutBaseline(element, size);
+            // The observer skips a size that this pass already read.
+            viewRef!.crossSize = roundSize(size[ctx.state.props.horizontal ? "height" : "width"]);
             measurements.push({
                 containerId,
                 generation,
