@@ -271,25 +271,26 @@ await check("a header that grows moves the rows in the same frame", async (page)
     );
     assert.equal(result.header, 0);
 });
-await check("a header in a slightly scaled parent settles", async (page) => {
-    await page.evaluate(() => render("header scaled"));
-    await settle(page);
-    await page.evaluate(() => turn(true));
-    await settle(page);
-    const observed = await page.evaluate(async () => {
-        grow(80);
-        await new Promise((done) => setTimeout(done, 200));
-        const { observe } = ResizeObserver.prototype;
-        let count = 0;
-        ResizeObserver.prototype.observe = function (...args) {
-            count++;
-            return observe.apply(this, args);
-        };
-        await new Promise((done) => setTimeout(done, 200));
-        return count;
+for (const horizontal of [false, true])
+    await check(`a header in a slightly scaled parent settles (${horizontal ? "turned horizontal" : "vertical"})`, async (page) => {
+        await page.evaluate(() => render("header scaled"));
+        await settle(page);
+        await page.evaluate((value) => turn(value), horizontal);
+        await settle(page);
+        const observed = await page.evaluate(async () => {
+            grow(80);
+            await new Promise((done) => setTimeout(done, 200));
+            const { observe } = ResizeObserver.prototype;
+            let count = 0;
+            ResizeObserver.prototype.observe = function (...args) {
+                count++;
+                return observe.apply(this, args);
+            };
+            await new Promise((done) => setTimeout(done, 200));
+            return count;
+        });
+        assert.equal(observed, 0);
     });
-    assert.equal(observed, 0);
-});
 await check("a row that shrinks mounts new rows without a loop error", async (page) => {
     await page.evaluate(() => render("shrink"));
     await settle(page);
