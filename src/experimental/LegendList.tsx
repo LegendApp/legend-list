@@ -52,6 +52,13 @@ type ScrollHostProps = Record<string, unknown> & {
     style?: React.CSSProperties;
 };
 
+// React Native props without a DOM equivalent. React warns about each one that reaches a div, even when undefined.
+const nativeOnly = new Set(
+    "alwaysBounceHorizontal alwaysBounceVertical automaticallyAdjustContentInsets automaticallyAdjustKeyboardInsets automaticallyAdjustsScrollIndicatorInsets bounces bouncesZoom canCancelContentTouches centerContent collapsable contentInset contentInsetAdjustmentBehavior contentOffset decelerationRate directionalLockEnabled disableIntervalMomentum disableScrollViewPanResponder endFillColor fadingEdgeLength horizontal indicatorStyle invertStickyHeaders keyboardDismissMode keyboardShouldPersistTaps maximumZoomScale minimumZoomScale nativeID needsOffscreenAlphaCompositing nestedScrollEnabled onContentSizeChange onMomentumScrollBegin onMomentumScrollEnd onScrollBeginDrag onScrollEndDrag onScrollToTop overScrollMode pagingEnabled persistentScrollbar pinchGestureEnabled refreshControl removeClippedSubviews renderToHardwareTextureAndroid scrollEnabled scrollEventThrottle scrollIndicatorInsets scrollPerfTag scrollsToTop scrollToOverflowEnabled shouldRasterizeIOS showsHorizontalScrollIndicator showsVerticalScrollIndicator snapToAlignment snapToEnd snapToInterval snapToOffsets snapToStart StickyHeaderComponent stickyHeaderHiddenOnScroll testID zoomScale".split(
+        " ",
+    ),
+);
+
 // React Native wrappers pass style arrays. The references flatten them on web too.
 function flat(style: unknown): React.CSSProperties | undefined {
     return Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as React.CSSProperties | undefined);
@@ -572,17 +579,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         style.textContent = `.${indicator}::-webkit-scrollbar:${h ? "horizontal" : "vertical"}{display:none}`;
         document.head.appendChild(style);
     }, [indicator]);
-    // React leaves out undefined attributes. These have no DOM equivalent.
-    const attributes = {
-        ...hostProps(props),
-        contentInset: undefined,
-        horizontal: undefined,
-        scrollEnabled: undefined,
-        scrollEventThrottle: undefined,
-        showsHorizontalScrollIndicator: undefined,
-        showsVerticalScrollIndicator: undefined,
-        testID: undefined,
-    };
+    const attributes = hostProps(props);
+    // A custom host can be a React Native scroll view, so only the list's own div drops these.
+    if (!custom) for (const name in attributes) if (nativeOnly.has(name)) delete attributes[name];
     const position = (offset: number): React.CSSProperties => ({
         position: "absolute",
         [start]: offset,
