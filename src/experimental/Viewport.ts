@@ -530,7 +530,12 @@ export class Viewport<T> {
                     candidates.push({ index, key, top: y });
             }
         if (pinBottom) candidates.reverse();
-        else if (!next.anchorOffset) {
+        // Below a row taller than the viewport, the first leading edge can belong to a typing indicator.
+        // Rows inserted above it would move the viewport past the end, and an animated follow would jump.
+        else if (
+            !next.anchorOffset &&
+            (isNative || !this.followingEnd || !getOptions(next.maintainScrollAtEnd)?.animated)
+        ) {
             // Allow a leading edge up to ten pixels above the viewport.
             const first = candidates.findIndex((row) => inclusive(row.top + 10) >= top);
             if (candidates[first]?.top < boundary) candidates.splice(0, first);
