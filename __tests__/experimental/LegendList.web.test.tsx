@@ -1150,6 +1150,109 @@ test("the first row starts below a header's own padding", () => {
     }
 });
 
+test("a revealed list shows the rows at an offset the browser moved to as it hid", () => {
+    const observer = installManualObserver();
+    const clientRects = { visible: true };
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        getBoundingClientRect: () => ({}),
+        getClientRects: () => (clientRects.visible ? [{}] : []),
+        scrollTop: 0,
+    });
+    const content = mockListContent();
+    const never = new Promise(() => {});
+    const Pending = () => {
+        throw never;
+    };
+    const ref = React.createRef<Handle>();
+    const data = Array.from({ length: 100 }, (_, i) => i);
+    const app = (hidden: boolean) => (
+        <React.Suspense fallback={null}>
+            <LegendList
+                data={data}
+                getFixedItemSize={() => 50}
+                ref={ref}
+                renderItem={({ item }) => <span>{item}</span>}
+            />
+            {hidden && <Pending />}
+        </React.Suspense>
+    );
+    const rows = () => tree.root.findAllByType("span").map((row) => row.props.children);
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(false), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container") ? content : host,
+            });
+        });
+        observer.resize(host, 200);
+        // The offset changes, but React removes the listener before its scroll event.
+        const hideAt = (offset: number) => {
+            host.scrollTop = offset;
+            act(() => tree.update(app(true)));
+            host.dispatchEvent(new Event("scroll"));
+        };
+        hideAt(1500);
+        expect(rows()).not.toContain(30);
+        act(() => tree.update(app(false)));
+        observer.resize(host, 200);
+        expect(host.scrollTop).toBe(1500);
+        expect(ref.current!.getState().scroll).toBe(1500);
+        expect(rows()).toEqual(expect.arrayContaining([30, 31, 32, 33]));
+        // An outer element can still hide it, and its offset then reads as zero.
+        hideAt(3000);
+        clientRects.visible = false;
+        host.scrollTop = 0;
+        act(() => tree.update(app(false)));
+        observer.resize(host, 0);
+        expect(ref.current!.getState().scroll).toBe(1500);
+        clientRects.visible = true;
+        host.scrollTop = 3000;
+        observer.resize(host, 200);
+        expect(rows()).toEqual(expect.arrayContaining([60, 61, 62, 63]));
+    } finally {
+        act(() => tree?.unmount());
+        observer.restore();
+    }
+});
+
+test("an opening wins over an offset from before the list mounted", () => {
+    const observer = installManualObserver();
+    // For example, the reader scrolled server-rendered rows before hydration.
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        getBoundingClientRect: () => ({}),
+        getClientRects: () => [{}],
+        scrollTop: 600,
+    });
+    const content = mockListContent();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <React.StrictMode>
+                    <LegendList
+                        data={Array.from({ length: 100 }, (_, i) => i)}
+                        getFixedItemSize={() => 50}
+                        initialScrollIndex={40}
+                        renderItem={() => null}
+                    />
+                </React.StrictMode>,
+                {
+                    createNodeMock: (element) =>
+                        element.props.className?.startsWith("legend-list-content-container") ? content : host,
+                },
+            );
+        });
+        observer.resize(host, 200);
+        expect(host.scrollTop).toBe(2000);
+    } finally {
+        act(() => tree?.unmount());
+        observer.restore();
+    }
+});
+
 test("a 300-row feed sweep renders each row once and a reaction updates one row with separators", () => {
     const host = Object.assign(new EventTarget(), {
         clientHeight: 500,

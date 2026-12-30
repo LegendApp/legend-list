@@ -440,6 +440,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [sizes] = useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
         frame: undefined as Frame<T> | undefined,
+        hidden: false,
         layout: undefined as typeof v.inputs | undefined,
         measure(node: Element, size: number) {
             if (node === header.current) setHeader(size);
@@ -450,6 +451,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         revision: undefined as number | undefined,
         separator: null as Element | null,
     }));
+    // Only hiding or unmounting the list runs this.
+    useLayoutEffect(
+        () => () => {
+            sizes.hidden = true;
+        },
+        [],
+    );
     useLayoutEffect(() => {
         if (!custom && props.scrollElement === null) return;
         const node = host.current!;
@@ -462,6 +470,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
         measure();
         const observer = new ResizeObserver((entries) => {
+            let revealed = false;
             // Scrolling or an animation can advance before every observer delivery. The mounted
             // rows still describe the same content while the inputs and revision are unchanged.
             const current = v.frame;
@@ -479,10 +488,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         sizes.cells.delete(entry.target);
                     } else if (!row.fixed) measurements.push([row, size]);
                     controls.growCross(entry.contentRect[h ? "height" : "width"]);
-                } else if (entry.target === node || entry.target === owner) measure();
-                else sizes.measure(entry.target, entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"] ?? size);
+                } else if (entry.target === node || entry.target === owner) {
+                    measure();
+                    revealed = sizes.hidden;
+                    sizes.hidden = false;
+                } else sizes.measure(entry.target, entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"] ?? size);
             }
             controls.measureRows(current, measurements);
+            // React removes the scroll listener while Suspense or Activity hides the list, so it can miss the last
+            // offset. This runs before paint, once the list has a layout box again. A shared owner has its own check.
+            if (!revealed || owner || controls.moving) return;
+            const offset = local();
+            if (offset !== v.scroll && abs(offset - hostPosition.offset) >= 0.5) flushSync(() => observe(offset));
         });
         sizes.observer = observer;
         observer.observe(node);
