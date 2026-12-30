@@ -127,11 +127,20 @@ export const diagnostics = (
                   });
               }
           },
-          rebuild<T>(view: Viewport<T>, before: ListInputs<T>, rebuilt: number, cached: number) {
+          rebuild<T>(view: Viewport<T>, before: ListInputs<T>, length: number, cached: number, reused: boolean) {
               const next = view.inputs;
-              const packed = next.overrideItemLayout && (next.numColumns ?? 1) > 1 ? rebuilt : 0;
+              const packed = next.overrideItemLayout && (next.numColumns ?? 1) > 1 ? length : 0;
+              // Fixed sizes belong to positions. Changing only their keys can skip the cache entirely.
+              if (
+                  reused &&
+                  next.getFixedItemSize &&
+                  before.getFixedItemSize === next.getFixedItemSize &&
+                  before.getItemType === next.getItemType &&
+                  before.data === next.data
+              )
+                  cached = 0;
               const count = Math.max(cached, packed);
-              if (!rebuilt || count < 500) {
+              if (!length || count < 500) {
                   const state = rebuilds?.get(view);
                   if (state) state.last = [];
                   return;
@@ -151,9 +160,9 @@ export const diagnostics = (
               state.last = changed;
               if (!repeated.length) return;
               for (const key of repeated) state.warned.add(key);
-              const work = packed >= cached ? `packed ${packed} grid items` : `revisited ${cached} cached rows`;
+              const work = packed >= cached ? `${packed} grid items` : `${cached} cached rows`;
               console.warn(
-                  `[legend-list] ${repeated.join(", ")} changed on repeated layout rebuilds. The latest rebuild ${work}. If the behavior is unchanged, move the callback outside the component or use useCallback with its dependencies.`,
+                  `[legend-list] ${repeated.join(", ")} changed repeatedly. The latest layout checked ${work}. If the behavior is unchanged, move the callback outside the component or use useCallback with its dependencies.`,
               );
           },
           size(value: number, fallback: number) {

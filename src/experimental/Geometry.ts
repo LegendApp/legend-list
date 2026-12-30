@@ -1,4 +1,4 @@
-import { PackedRows } from "@/core/packRows";
+import { normalizeSpan, PackedRows } from "@/core/packRows";
 import type { DataSourceOperation } from "@/types.base";
 import { isNative } from "./host";
 import { abs, max, min } from "./math";
@@ -92,7 +92,7 @@ export class Geometry<T> {
     dirty = 0;
 
     private inputs: ListInputs<T>;
-    private readonly fixed: ListInputs<T>["getFixedItemSize"];
+    private fixed: ListInputs<T>["getFixedItemSize"];
     constructor(inputs: ListInputs<T> = {}, previous?: Geometry<T>) {
         this.inputs = inputs;
         this.fixed = inputs.getFixedItemSize;
@@ -144,21 +144,69 @@ export class Geometry<T> {
         }
     }
 
+    // Validate the results attached to cached cells before adopting new callbacks.
+    // Unvisited items always use the latest callbacks when they enter the window.
+    private refresh(next: ListInputs<T>, data: readonly T[]) {
+        const { inputs: before, fixed, packing } = this;
+        const size = next.getFixedItemSize;
+        const key = next.keyExtractor;
+        if (
+            data.length !== this.length ||
+            this.variable ||
+            this.stale ||
+            (!fixed && this.columns === 1 && this.samples !== this.ordered.length) ||
+            !!fixed !== !!size ||
+            !!before.keyExtractor !== !!key ||
+            before.estimatedItemSize !== next.estimatedItemSize ||
+            before.estimateFromRows !== next.estimateFromRows ||
+            (fixed && (before.extraData !== next.extraData || this.ordered.length)) ||
+            (this.columns > 1 && (!packing || !next.overrideItemLayout))
+        )
+            return false;
+        if (packing) {
+            for (let i = 0; i < data.length; i++) {
+                const layout: { span?: number } = {};
+                const item = data[i];
+                if (item !== undefined) next.overrideItemLayout!(layout, item, i, this.columns);
+                if (normalizeSpan(layout.span, this.columns) !== packing.span[i]) return false;
+            }
+        }
+        if (size) {
+            const changed = fixed !== size || before.getItemType !== next.getItemType;
+            if (
+                (changed || data !== before.data) &&
+                this.each((i, cell) => {
+                    const item = data[i]!;
+                    if (!changed && before.data![i] === item) return false;
+                    return size(item, i, next.getItemType?.(item, i) ?? "") !== cell.size;
+                }, true)
+            )
+                return false;
+        } else if (key && this.each((i, cell) => key(data[i]!, i) !== cell.key, "blocks")) return false;
+        this.inputs = next;
+        this.fixed = size;
+        this.keys.clear();
+        this.byKey = undefined;
+        return true;
+    }
+
     // Apply an array change without rebuilding when unchanged rows keep their index.
     reuse(next: ListInputs<T>) {
         const { inputs: before, fixed } = this;
         const { data } = next;
         const prior = before.data;
+        if (!data || !prior || !this.length || data.length < this.length || next.dataVersion !== before.dataVersion)
+            return false;
         if (
-            !data ||
-            !prior ||
-            !this.length ||
-            data.length < this.length ||
-            data === prior ||
-            next.dataVersion !== before.dataVersion ||
             !sameSizing(before, next) ||
+            next.getItemType !== before.getItemType ||
+            next.overrideItemLayout !== before.overrideItemLayout
+        )
+            return this.refresh(next, data);
+        if (
+            data === prior ||
             (fixed
-                ? this.packing || this.variable || !this.estimate || next.getItemType !== before.getItemType
+                ? this.packing || this.variable || !this.estimate
                 : // Provisional rows have no key to follow, so only a rebuild can drop them.
                   this.columns > 1 || this.stale || this.samples !== this.ordered.length)
         )
@@ -173,12 +221,24 @@ export class Geometry<T> {
             this.prefix = 0;
         } else if (!fixed) {
             const key = next.keyExtractor;
-            if (key && this.ordered.some((i) => prior[i] !== data[i] && key(data[i], i) !== this.raw(i)!.key))
-                return false;
-        } else if (this.prefix * 4 > this.length) {
-            for (let i = 0; i < prior.length; i++)
-                if (prior[i] !== data[i] && this.known(i) !== undefined && changed.push(i) > requested) return false;
-        } else if (this.each((i) => prior[i] !== data[i] && changed.push(i) > requested)) return false;
+            if (key) {
+                const indices = this.ordered;
+                for (let j = 0; j < indices.length; j++) {
+                    const i = indices[j];
+                    if (prior[i] !== data[i] && key(data[i], i) !== this.raw(i)!.key) return false;
+                }
+            }
+        } else {
+            // Visit only populated blocks, including isolated rows after distant jumps.
+            const cells = this.cells;
+            for (let j = 0; j < cells.length; j++) {
+                const { start: first, rows, time } = cells[j];
+                if (time <= this.stale) continue;
+                for (let i = first, end = first + rows.length; i < end; i++)
+                    if (prior[i] !== data[i] && rows[i - first]?.time > this.stale && changed.push(i) > requested)
+                        return false;
+            }
+        }
         // Keys depend on both item and index. Pinned rows can have a key before they have a size.
         for (const index of this.keys.keys()) if (!Object.is(prior[index], data[index])) this.keys.delete(index);
         const last = this.count - 1;
@@ -324,9 +384,10 @@ export class Geometry<T> {
         return averages;
     }
     // Visit confirmed cells, or also provisional ones and those kept through an empty array.
-    protected each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean) {
+    protected each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean | "blocks") {
         // Visit keyed measurements in their original order. A mixed list also has unkeyed fixed heights.
-        const ordered = all && this.ordered.length;
+        // Validation can scan blocks in place without looking up each key's position.
+        const ordered = all === true && this.ordered.length;
         if (ordered) {
             if (this.ordered.some((i) => visit(i, this.raw(i)!))) return true;
             if (!this.fixed) return false;
