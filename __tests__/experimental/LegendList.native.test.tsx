@@ -4396,6 +4396,65 @@ test("native insets extend the minimum without changing row alignment or excludi
     }
 });
 
+test("an RTL list ignores a scroll event that still reports the width from before its rows grew", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: () => {} }));
+        return null;
+    });
+    const app = (length: number) => (
+        <LegendList
+            data={Array.from({ length }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+            rtl
+        />
+    );
+    const scroll = (x: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: { contentOffset: { x }, contentSize: { width }, layoutMeasurement: { width: 300 } },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(20));
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        // An inverted host measures from the far end: logical 500 is native 1000 - 300 - 500.
+        scroll(200, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        // Six rows are added at the end, which is the native start. Logical 500 is now native 500.
+        act(() => tree!.update(app(26)));
+        scroll(500, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        scroll(500, 1300);
+        expect(ref.current!.getState().scroll).toBe(500);
+        // A rounded width is still current.
+        scroll(400, 1300.5);
+        expect(ref.current!.getState().scroll).toBe(600.5);
+        // Native stores a long width as a 32-bit float.
+        const total = 700_001 * 50;
+        act(() => tree!.update(app(700_001)));
+        expect(Math.abs(Math.fround(total) - total)).toBeGreaterThan(1);
+        scroll(total - 300 - 1000, Math.fround(total));
+        expect(Math.abs(ref.current!.getState().scroll - 1000)).toBeLessThan(5);
+    } finally {
+        act(() => tree?.unmount());
+        Platform.OS = previous;
+    }
+});
+
 test.each([
     ["ios", true, -62],
     ["ios", false, 0],

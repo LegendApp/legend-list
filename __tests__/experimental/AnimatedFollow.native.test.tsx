@@ -1182,7 +1182,7 @@ test.each(
 });
 
 // Right-to-left hosts measure from the far edge, so an offset only makes sense with the width it was sent with.
-function rtlChat() {
+function rtlChat(page = 50) {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });
     const clock = installFakeClock();
@@ -1203,7 +1203,7 @@ function rtlChat() {
         return (
             <LegendList
                 data={data}
-                getFixedItemSize={() => 50}
+                getFixedItemSize={() => page}
                 horizontal
                 initialScrollAtEnd
                 keyExtractor={String}
@@ -1229,8 +1229,8 @@ function rtlChat() {
     });
     act(() => surface.onLayout({ nativeEvent: { layout } }));
     const send = (name: string, value: unknown) => act(() => surface[name](value));
-    send("onContentSizeChange", 5000);
-    send("onScroll", event(4500, 5000));
+    send("onContentSizeChange", 100 * page);
+    send("onScroll", event(100 * page - H, 100 * page));
     act(() => clock.tick(1000));
     commands.length = 0;
     return {
@@ -1248,26 +1248,47 @@ function rtlChat() {
     };
 }
 
-test.each(["onScrollEndDrag", "onMomentumScrollEnd"])(
-    "%s keeps a right-to-left reader in place while rows mount",
-    (name) => {
-        const host = rtlChat();
-        try {
-            host.send("onScrollBeginDrag", host.event(4500, 5000));
-            host.send("onScroll", host.event(4000, 5000));
-            if (name === "onMomentumScrollEnd") {
-                host.send("onScrollEndDrag", host.event(4000, 5000));
-                host.send("onMomentumScrollBegin", host.event(4000, 5000));
-            }
-            // Two rows commit before the ending reported with the old width arrives.
-            host.append(102);
-            host.send(name, host.event(3990, 5000));
-            expect(host.ref.current!.getState().scroll).toBe(3990);
-        } finally {
-            host.restore();
+test.each([
+    ["onScrollEndDrag", "old"],
+    ["onScrollEndDrag", "new"],
+    ["onMomentumScrollEnd", "old"],
+    ["onMomentumScrollEnd", "new"],
+])("%s keeps a right-to-left reader in place while rows mount (%s offset)", (name, offset) => {
+    const host = rtlChat();
+    try {
+        host.send("onScrollBeginDrag", host.event(4500, 5000));
+        host.send("onScroll", host.event(4000, 5000));
+        if (name === "onMomentumScrollEnd") {
+            host.send("onScrollEndDrag", host.event(4000, 5000));
+            host.send("onMomentumScrollBegin", host.event(4000, 5000));
         }
-    },
-);
+        // Two rows commit before the ending reported with the old width arrives.
+        host.append(102);
+        // The host can already be at the offset written for the two rows, which added 100 points at the native start.
+        host.send(name, host.event(offset === "new" ? 3900 : 3940, 5000));
+        expect(host.ref.current!.getState().scroll).toBe(offset === "new" ? 4000 : 3940);
+    } finally {
+        host.restore();
+    }
+});
+
+test("an ending on a very long right-to-left list allows for the rounding of its offset", () => {
+    const host = rtlChat(350_000);
+    try {
+        host.send("onScrollBeginDrag", host.event(9002, 35_000_000));
+        host.send("onScroll", host.event(9002, 35_000_000));
+        const { scroll } = host.ref.current!.getState();
+        host.append(101);
+        const ending = host.event(scroll - 350_000, 35_000_000);
+        const { contentOffset } = ending.nativeEvent;
+        contentOffset.x = Math.fround(contentOffset.x);
+        expect(contentOffset.x).not.toBe(35_350_000 - H - scroll);
+        host.send("onScrollEndDrag", ending);
+        expect(host.ref.current!.getState().scroll).toBe(scroll);
+    } finally {
+        host.restore();
+    }
+});
 
 test("an ending without coordinates finishes a right-to-left scroll once", () => {
     const host = rtlChat();

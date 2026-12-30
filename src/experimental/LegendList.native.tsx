@@ -1123,13 +1123,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // Masonry is vertical, so its correction receipts are already in host coordinates.
         return !controls.active && !controls.moving && viewport.held?.receipts?.stale(offset, scroll, epsilon);
     };
+    // Native stores long widths and offsets as 32-bit floats.
+    const rounding = () => 1 + viewport.frame.total / 2 ** 23;
+    // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
+    const staleWidth = (width?: number) =>
+        h && rtl && !controls.reversed && !!width && abs(width - viewport.frame.total + outer()) > rounding();
     // Take the offset where motion ended, unless Fabric has yet to mount shifted rows.
     const finish = (event: NativeSyntheticEvent<NativeScrollEvent> | undefined, moving: unknown) => {
         const native = event?.nativeEvent;
         const raw = native?.contentOffset?.[coordinate] as number;
         if (staleOffset(native?.contentSize?.height, raw)) return viewport.scroll;
-        const value = nativeOffset(controls, raw, native?.contentSize?.width);
+        let value = nativeOffset(controls, raw, native?.contentSize?.width);
         if (!finite(value)) return;
+        // An ending can pair the offset just written to an inverted host with its old width.
+        if (staleWidth(native?.contentSize?.width) && abs(nativeOffset(controls, raw) - viewport.scroll) <= rounding())
+            value = viewport.scroll;
         if (moving && value !== controls.observed) {
             controls.observed = value;
             observe(value);
@@ -1233,7 +1241,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   // Keep forwarding it, but don't replace the visible rows with the old window.
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
-                      (!pendingOffset && staleOffset(contentSize?.height, raw))
+                      (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
+                      staleWidth(contentSize?.width)
                   ) {
                       motion.confirmEnd(nativeOffset(controls, raw, contentSize?.width));
                       return onScroll?.(event);
