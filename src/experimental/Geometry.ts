@@ -1,4 +1,4 @@
-import { PackedRows } from "@/core/packRows";
+import { normalizeSpan, PackedRows } from "@/core/packRows";
 import type { DataSourceOperation } from "@/types.base";
 import { isNative } from "./host";
 import { abs, max, min } from "./math";
@@ -18,6 +18,7 @@ export function inclusive(y: number) {
 type Edit = Exclude<DataSourceOperation, { type: "reset" }>;
 // Row numbers beyond the covered blocks use the estimate without allocating storage.
 const blockSize = 32;
+type Resize = { index: number; size: number | undefined };
 type Cell = { size: number; key?: string; time: number };
 
 // Blocks are ordered by their first row. sum/known describe this block; top/items
@@ -69,7 +70,7 @@ export class Geometry<T> {
     // Sizes by item. One column shares the row blocks.
     private cells = this.blocks;
 
-    private samples = 0;
+    samples = 0;
     private byKey?: Map<string, number>;
     private readonly packing?: PackedRows;
     readonly gap: number;
@@ -92,7 +93,7 @@ export class Geometry<T> {
     dirty = 0;
 
     private inputs: ListInputs<T>;
-    private readonly fixed: ListInputs<T>["getFixedItemSize"];
+    private fixed: ListInputs<T>["getFixedItemSize"];
     constructor(inputs: ListInputs<T> = {}, previous?: Geometry<T>) {
         this.inputs = inputs;
         this.fixed = inputs.getFixedItemSize;
@@ -144,41 +145,102 @@ export class Geometry<T> {
         }
     }
 
+    // Validate the results attached to cached cells before adopting new callbacks.
+    // Unvisited items always use the latest callbacks when they enter the window.
+    private refresh(next: ListInputs<T>, data: readonly T[]) {
+        const { inputs: before, fixed, packing } = this;
+        const size = next.getFixedItemSize;
+        const key = next.keyExtractor;
+        if (
+            data.length !== this.length ||
+            this.variable ||
+            this.stale ||
+            (!fixed && this.columns === 1 && this.samples !== this.ordered.length) ||
+            !!fixed !== !!size ||
+            !!before.keyExtractor !== !!key ||
+            before.estimatedItemSize !== next.estimatedItemSize ||
+            before.estimateFromRows !== next.estimateFromRows ||
+            (fixed && (before.extraData !== next.extraData || this.ordered.length)) ||
+            (this.columns > 1 && (!packing || !next.overrideItemLayout))
+        )
+            return false;
+        if (packing) {
+            for (let i = 0; i < data.length; i++) {
+                const layout: { span?: number } = {};
+                const item = data[i];
+                if (item !== undefined) next.overrideItemLayout!(layout, item, i, this.columns);
+                if (normalizeSpan(layout.span, this.columns) !== packing.span[i]) return false;
+            }
+        }
+        if (!this.checkCells(next, data)) return false;
+        this.inputs = next;
+        this.fixed = size;
+        this.keys.clear();
+        this.byKey = undefined;
+        return true;
+    }
+
+    // Check each cached result once. Collect resizes only for edits with stable callbacks,
+    // so a failed validation always leaves the old layout intact for reconciliation.
+    private checkCells(next: ListInputs<T>, data: readonly T[], changes?: Resize[]) {
+        const { inputs: before, cells } = this;
+        const prior = before.data!;
+        const { getFixedItemSize: size, getItemType: type, keyExtractor: key } = next;
+        const validate = size ? size !== this.fixed || type !== before.getItemType : key !== before.keyExtractor;
+        if ((!size && !key) || (!validate && prior === data)) return true;
+        const since = changes && size ? this.stale : -1;
+        for (let j = 0; j < cells.length; j++) {
+            const { start, rows, time } = cells[j];
+            if (time <= since) continue;
+            for (let i = start, end = start + rows.length; i < end; i++) {
+                if (!validate) {
+                    while (i < end && prior[i] === data[i]) i++;
+                    if (i === end) break;
+                }
+                const cell = rows[i - start];
+                if (!cell || cell.time <= since) continue;
+                const item = data[i]!;
+                if (size) {
+                    const height = size(item, i, type?.(item, i) ?? "");
+                    if (height === cell.size) continue;
+                    if (!changes || changes.length === requested) return false;
+                    changes.push({ index: i, size: height });
+                } else if (key!(item, i) !== cell.key) return false;
+            }
+        }
+        return true;
+    }
+
     // Apply an array change without rebuilding when unchanged rows keep their index.
     reuse(next: ListInputs<T>) {
         const { inputs: before, fixed } = this;
         const { data } = next;
         const prior = before.data;
+        if (!data || !prior || !this.length || data.length < this.length || next.dataVersion !== before.dataVersion)
+            return false;
         if (
-            !data ||
-            !prior ||
-            !this.length ||
-            data.length < this.length ||
-            data === prior ||
-            next.dataVersion !== before.dataVersion ||
             !sameSizing(before, next) ||
+            next.getItemType !== before.getItemType ||
+            next.overrideItemLayout !== before.overrideItemLayout
+        )
+            return this.refresh(next, data);
+        if (
+            data === prior ||
             (fixed
-                ? this.packing || this.variable || !this.estimate || next.getItemType !== before.getItemType
+                ? this.packing || this.variable || !this.estimate
                 : // Provisional rows have no key to follow, so only a rebuild can drop them.
                   this.columns > 1 || this.stale || this.samples !== this.ordered.length)
         )
             return false;
         const shift = data.length - prior.length;
-        const changed: number[] = [];
+        const changed: Resize[] = [];
         let start = prior.length;
         if (fixed && shift) while (start && prior[start - 1] === data[start - 1 + shift]) start--;
         if (!start) {
             // Index-dependent sizes stay as hints until resolve() reads the latest item.
             this.stale++;
             this.prefix = 0;
-        } else if (!fixed) {
-            const key = next.keyExtractor;
-            if (key && this.ordered.some((i) => prior[i] !== data[i] && key(data[i], i) !== this.raw(i)!.key))
-                return false;
-        } else if (this.prefix * 4 > this.length) {
-            for (let i = 0; i < prior.length; i++)
-                if (prior[i] !== data[i] && this.known(i) !== undefined && changed.push(i) > requested) return false;
-        } else if (this.each((i) => prior[i] !== data[i] && changed.push(i) > requested)) return false;
+        } else if (!this.checkCells(next, data, changed)) return false;
         // Keys depend on both item and index. Pinned rows can have a key before they have a size.
         for (const index of this.keys.keys()) if (!Object.is(prior[index], data[index])) this.keys.delete(index);
         const last = this.count - 1;
@@ -189,9 +251,9 @@ export class Geometry<T> {
         // A new cell can make an incomplete last row taller.
         if (partial) this.fitRow(last);
         this.byKey = undefined;
-        for (const index of changed) {
-            this.guess(index, this.size(index));
-            this.resolve(index);
+        for (const { index, size } of changed) {
+            if (size === undefined) this.guess(index, this.size(index));
+            this.setFixed(index, size);
         }
         return true;
     }
@@ -576,6 +638,10 @@ export class Geometry<T> {
         item ??= this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
         const size = this.fixed(item!, index, type ?? this.inputs.getItemType?.(item!, index) ?? "");
+        return this.setFixed(index, size, filling);
+    }
+
+    private setFixed(index: number, size: number | undefined, filling?: boolean) {
         if (size === undefined) {
             this.variable ??= new Set();
             this.variable.add(index);

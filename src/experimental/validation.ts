@@ -1,12 +1,10 @@
 import type { ListProps } from "./useViewport";
-import type { Viewport } from "./Viewport";
+import type { ListInputs, Viewport } from "./Viewport";
 
 declare const __DEV__: boolean;
 
-// Keep this module free of runtime imports so esbuild can remove the development checks at each call site.
-export const isDev = (
-    typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined" && process.env.NODE_ENV !== "production"
-) as boolean;
+type Callback = "keyExtractor" | "getFixedItemSize" | "getItemType" | "overrideItemLayout";
+let rebuilds: WeakMap<object, { last: Callback[]; warned: Set<Callback> }> | undefined;
 
 let warned: Set<string> | undefined;
 
@@ -28,7 +26,7 @@ export function sameValues(a: unknown[], b: unknown[]) {
 
 export function layoutSize(value: number, fallback = 0) {
     if (Number.isFinite(value) && value >= 0) return value;
-    if (isDev) diagnostics!.size(value, fallback);
+    diagnostics?.size(value, fallback);
     return fallback;
 }
 
@@ -36,7 +34,7 @@ export function normalizeProps<P extends { numColumns?: number; estimatedItemSiz
     const { numColumns, estimatedItemSize } = props;
     const estimate = estimatedItemSize === undefined ? undefined : layoutSize(estimatedItemSize, 100);
     const invalid = numColumns != null && (!Number.isInteger(numColumns) || numColumns < 1);
-    if (isDev && invalid) diagnostics!.columns(numColumns);
+    if (diagnostics && invalid) diagnostics.columns(numColumns);
     return invalid || estimate !== estimatedItemSize
         ? { ...props, estimatedItemSize: estimate, numColumns: invalid ? 1 : numColumns }
         : props;
@@ -51,7 +49,11 @@ type Options<T> = ListProps<T> & {
 };
 
 // Keep development-only messages out of the production entry points.
-export const diagnostics = isDev
+export const diagnostics = (
+    typeof __DEV__ !== "undefined"
+        ? __DEV__
+        : typeof process !== "undefined" && process.env.NODE_ENV !== "production"
+)
     ? {
           columns(numColumns: number) {
               warn("columns", `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`);
@@ -113,11 +115,6 @@ export const diagnostics = isDev
                           "keys",
                           "Without a keyExtractor, measured sizes stay with their index. Appends keep layout, but inserts, removals, and reorders move content to rows with the wrong size. Pass a keyExtractor that returns a stable unique id.",
                       );
-                  if (!changed && previous.keyExtractor && p.keyExtractor !== previous.keyExtractor)
-                      warn(
-                          "identity",
-                          "keyExtractor changed identity without a data change. Pass a stable keyExtractor because item identity is only recomputed during data changes.",
-                      );
               }
               if (p.viewabilityConfigCallbackPairs) {
                   const ids = new Set([p.viewabilityConfig?.id ?? ""]);
@@ -129,6 +126,40 @@ export const diagnostics = isDev
                       ids.add(id);
                   });
               }
+          },
+          rebuild<T>(view: Viewport<T>, before: ListInputs<T>, length: number, cached: number, reused: boolean) {
+              const next = view.inputs;
+              const packed = next.overrideItemLayout && (next.numColumns ?? 1) > 1 ? length : 0;
+              // With unchanged data, only callbacks that define the cached result require a scan.
+              const recheck = next.getFixedItemSize
+                  ? before.getFixedItemSize !== next.getFixedItemSize || before.getItemType !== next.getItemType
+                  : before.keyExtractor !== next.keyExtractor;
+              if (reused && before.data === next.data && !recheck) cached = 0;
+              const count = Math.max(cached, packed);
+              if (!length || count < 500) {
+                  const state = rebuilds?.get(view);
+                  if (state) state.last = [];
+                  return;
+              }
+              rebuilds ??= new WeakMap();
+              let state = rebuilds.get(view);
+              if (!state) {
+                  state = { last: [], warned: new Set() };
+                  rebuilds.set(view, state);
+              }
+              const callbacks: Callback[] = ["keyExtractor", "getFixedItemSize", "getItemType", "overrideItemLayout"];
+              const changed = callbacks.filter(
+                  (key) =>
+                      before[key] && next[key] && before[key] !== next[key] && (key !== "overrideItemLayout" || packed),
+              );
+              const repeated = changed.filter((key) => state.last.includes(key) && !state.warned.has(key));
+              state.last = changed;
+              if (!repeated.length) return;
+              for (const key of repeated) state.warned.add(key);
+              const work = packed >= cached ? `${packed} grid items` : `${cached} cached rows`;
+              console.warn(
+                  `[legend-list] ${repeated.join(", ")} changed repeatedly. The latest layout checked ${work}. If the behavior is unchanged, move the callback outside the component or use useCallback with its dependencies.`,
+              );
           },
           size(value: number, fallback: number) {
               warn(

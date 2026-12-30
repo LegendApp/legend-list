@@ -642,6 +642,8 @@ export function nativeMotion<T>(
             }
             if (delay ? v.glide && !begun && !landed(y) : v.deferred) return;
             controls.observed = y ?? controls.observed;
+            // A late completion must not cancel a follow queued by an append or a settled gesture.
+            if (!delay && followFrame !== undefined) return;
             settle(y);
         },
         toTop() {
