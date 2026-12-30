@@ -210,7 +210,7 @@ export function Commit<T>({
     stream: Stream<T>;
     frame: Frame<T>;
     same: (next: Frame<T>) => boolean;
-    run: (frame: Frame<T>) => (() => void) | undefined | void;
+    run: (frame: Frame<T>) => void;
     // Omitted while the frame previews data that no published frame shows yet.
     outdated?: () => boolean;
     children: (frame: Frame<T>, hold: (rows: () => React.ReactNode) => React.ReactNode) => React.ReactNode;
@@ -226,11 +226,10 @@ export function Commit<T>({
     useLayoutEffect(() => {
         if (shown === frame) return;
         stream.ran = shown;
-        const cancel = run(shown);
+        run(shown);
         return () => {
             // Revealing a hidden list runs its frame again.
             stream.ran = undefined;
-            cancel?.();
         };
     }, [shown]);
     // New props render before the layout effect places their rows. The committed rows stay until then,

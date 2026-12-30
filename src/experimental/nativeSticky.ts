@@ -16,7 +16,7 @@ const animation = ReactNative.Animated as typeof ReactNative.Animated & {
 /** A header pins from `start` for `distance`. A bounded pin returns inline after `release`. */
 export type Pin = { start: number; distance: number; release?: number; reverseOrigin?: number };
 
-type Lifecycle = { connect(): void; scroll(raw: number): void; settle(): void; stop(): void };
+type Lifecycle = { connect(): void; refresh(): void; scroll(raw: number): void; settle(): void; stop(): void };
 export type StickyDriver =
     | (Partial<Lifecycle> & { Header: React.ComponentType<any> })
     | (Lifecycle & { current(): number; offset: Offset });
@@ -40,9 +40,10 @@ export function useNativeSticky<T>(
         let target: unknown;
         let binding: Binding | undefined;
         let last: number | undefined;
+        let replaced = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        function copy(raw: number) {
-            if (offset.__onAnimatedValueUpdateReceived) offset.__onAnimatedValueUpdateReceived(raw);
+        function copy(raw: number, native?: boolean) {
+            if (!native && offset.__onAnimatedValueUpdateReceived) offset.__onAnimatedValueUpdateReceived(raw);
             else offset.setValue(raw);
             value = raw;
         }
@@ -66,8 +67,10 @@ export function useNativeSticky<T>(
                 timer = setTimeout(settle, 100);
             } else {
                 // Synchronize the JS value once for Fabric's next measure without overwriting a newer gesture.
-                copy(last);
+                // Native can have applied this offset to a curve that was replaced while it moved.
+                copy(last, replaced);
                 last = undefined;
+                replaced = false;
                 commit();
             }
         }
@@ -81,6 +84,15 @@ export function useNativeSticky<T>(
             },
             /** The offset the native driver has applied. */
             offset,
+            // iOS connects a new curve without evaluating it, and Fabric ignores the committed transform. If a
+            // jump's only scroll event runs first, the header follows its old curve until the next scroll.
+            refresh() {
+                if (!binding) return;
+                const { jump, scroll } = controls.view;
+                replaced = true;
+                // While native moves, wait for it to settle instead of sending an offset that it has passed.
+                if (jump || last === undefined) copy(jump ? nativeOffset(controls, scroll) : value, true);
+            },
             scroll(raw: number) {
                 if (!finite(raw)) return;
                 if (connect() || !binding) {

@@ -270,6 +270,14 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     synchronous?: SynchronousScrollAdapter;
 
     /**
+     * Clip ordinary native item containers, including their separators, to their layout bounds.
+     * Set true for the whole list or return true for items whose content stays within their bounds.
+     * Sticky headers and custom position wrappers keep control of their own overflow.
+     * @default false
+     */
+    clipItemOverflow?: boolean | ((item: ItemT, index: number) => boolean);
+
+    /**
      * Initial estimate of item size in pixels. The first visible items can raise
      * a supplied estimate. Later measurements can lower it gradually at idle.
      * Use getItemType for lists with different row sizes.

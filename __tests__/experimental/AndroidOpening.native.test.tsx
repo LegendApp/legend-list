@@ -54,16 +54,23 @@ function openChat(
         anchorIndex,
         ref = React.createRef<Handle>(),
         missingRow,
+        coalesced,
+        lastIndex,
+        viewOffset,
         ...listProps
     }: {
+        coalesced?: boolean;
         missingRow?: number;
         inset?: number;
         anchorIndex?: number;
+        lastIndex?: boolean;
+        viewOffset?: number;
         ref?: React.RefObject<Handle | null>;
         alignItemsAtEnd?: boolean;
         anchoredEndSpace?: { anchorIndex: number };
         contentContainerStyle?: { rowGap: number };
         data?: number[];
+        numColumns?: number;
         drawDistance?: number;
         getFixedItemSize?: (item: number) => number;
         onItemSizeChanged?: () => void;
@@ -72,15 +79,18 @@ function openChat(
         estimatedListSize?: { height: number; width: number };
         getItemType?: (item: unknown, index: number) => string;
         maintainScrollAtEnd?: boolean;
+        maintainVisibleContentPosition?: boolean;
         onContentSizeChange?: (width: number, height: number) => void;
     } = {},
 ) {
+    const rendered: number[] = [];
     const commits: Commit[] = [];
     const commands: number[] = [];
     const native = { extent: 0, offset: 0 };
     let padding = 0;
     let applied: number | undefined;
     let anchored = 0;
+    let mounted = false;
     let tree: ReactTestRenderer | undefined;
     const surface = () => tree!.root.findByType(ScrollView as never).props as any;
     const layerStyle = () =>
@@ -109,25 +119,29 @@ function openChat(
         });
     };
     // A scroll component that owns the end inset, such as the one that follows the keyboard.
-    const custom = (pending?: number) =>
-        inset !== undefined && {
-            anchoredEndSpace: anchorIndex === undefined ? undefined : { anchorIndex },
-            anchoredEndSpaceOwnerInternal: "scroll" as const,
-            contentExtentComponentInternal: anchorIndex === undefined ? undefined : Extent,
-            pendingContentInsetEndInternal: pending,
-            renderScrollComponent: (props: object) => <ScrollView {...props} />,
-        };
-    const list = (pending?: number) => (
+    const custom = inset !== undefined && {
+        anchoredEndSpace: anchorIndex === undefined ? undefined : { anchorIndex },
+        anchoredEndSpaceOwnerInternal: "scroll" as const,
+        contentExtentComponentInternal: anchorIndex === undefined ? undefined : Extent,
+        initialContentInsetEndInternal: inset,
+        renderScrollComponent: (props: object) => <ScrollView {...props} />,
+    };
+    const list = () => (
         <React.Profiler id="list" onRender={record}>
             <LegendList
                 data={Array.from({ length: 200 }, (_, i) => i)}
                 estimatedItemSize={150}
                 {...listProps}
-                initialScrollAtEnd
+                initialScrollAtEnd={!lastIndex}
+                initialScrollIndex={lastIndex ? { index: 199, viewOffset, viewPosition: 1 } : undefined}
                 keyExtractor={String}
                 ref={ref as never}
-                renderItem={() => <View />}
-                {...(custom(pending) as object)}
+                renderItem={({ item }) => {
+                    rendered.push(item);
+                    return <View />;
+                }}
+                synchronous={lastIndex ? { getController: () => () => null } : undefined}
+                {...(custom as object)}
             />
         </React.Profiler>
     );
@@ -146,14 +160,19 @@ function openChat(
                 },
             }),
         );
-    const frame = () => {
+    // A busy main thread runs a command only after the commits that JS sent after it.
+    const frame = (busy = false) => {
         const { extent, offset } = native;
         let shift = 0;
         // Fabric retries a command for a view that is not there yet once that view has mounted.
-        const retried = extent ? [] : commands.splice(0);
-        for (const y of commands.splice(0)) native.offset = clamp(y);
+        const retried = mounted ? [] : commands.splice(0);
+        const sent = commands.splice(0);
+        if (!busy) for (const y of sent) native.offset = clamp(y);
         let previous = extent;
-        for (const commit of commits.splice(0)) {
+        // Commits that arrive together can mount as one. A new scroll view keeps its offset until it has content.
+        const mounting = commits.splice(0).slice(coalesced && mounted ? -1 : 0);
+        mounted = true;
+        for (const commit of mounting) {
             if (commit.opacity === 0) previous = commit.extent;
             // Android applies props, and with them the offset, before the new layout.
             if (commit.offset !== undefined && commit.offset !== applied) {
@@ -168,7 +187,7 @@ function openChat(
         }
         // Android follows the marker once every commit of the frame has mounted.
         native.offset = clamp(native.offset + shift);
-        for (const y of retried) native.offset = clamp(y);
+        for (const y of busy ? sent : retried) native.offset = clamp(y);
         // The scroll event still carries the size from before these commits.
         if (native.offset !== offset) scrolled(previous);
         if (native.extent !== extent) act(() => surface().onContentSizeChange(WIDTH, native.extent));
@@ -184,13 +203,20 @@ function openChat(
             },
         });
     });
-    act(() => tree!.update(list(inset)));
+    act(() => tree!.update(list()));
     const applyInset = (bottom = inset!) => {
         padding = bottom;
-        act(() => {
-            ref.current!.reportContentInset({ bottom });
-            tree!.update(list());
-        });
+        act(() => ref.current!.reportContentInset({ bottom }));
+    };
+    const load = (data: number[]) => {
+        listProps.data = data;
+        act(() => tree!.update(list()));
+    };
+    // The keyboard controller changes the padding and moves the content before the list hears about the inset.
+    const moveKeyboard = (offset: number, bottom: number) => {
+        padding = bottom;
+        native.offset = clamp(offset);
+        scrolled();
     };
     const lastRowTop = () => {
         const row = tree!.root.findAll(
@@ -198,7 +224,19 @@ function openChat(
         )[0];
         return native.extent + row.props.style.marginTop - native.offset;
     };
-    return { applyInset, commits, frame, lastRowTop, native, ref, unmount: () => act(() => tree!.unmount()) };
+    return {
+        applyInset,
+        commands,
+        commits,
+        frame,
+        lastRowTop,
+        load,
+        moveKeyboard,
+        native,
+        ref,
+        rendered,
+        unmount: () => act(() => tree!.unmount()),
+    };
 }
 
 test("shows the measured end in the first Android frame", () => {
@@ -247,6 +285,30 @@ test("a scroll that onReady asks for is not lost in the reveal", async () => {
         expect(offset).toBe(200 * 150 - HEIGHT - 100);
         expect(chat.native.offset).toBe(offset);
         expect(list.current!.getState().scroll).toBe(offset);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("returns to the end when Android applies an end write after the rows have grown again", () => {
+    const sizes = new Map<number, number>();
+    const chat = openChat((index) => sizes.get(index) ?? 150, {
+        maintainScrollAtEnd: true,
+        maintainVisibleContentPosition: true,
+    });
+    const resize = (index: number, height: number) => {
+        sizes.set(index, height);
+        act(() => chat.ref.current!.setItemSize(String(index), { height, width: WIDTH }));
+    };
+    try {
+        for (let i = 0; i < 40; i++) chat.frame();
+        // The shrink sends a command. The growth after it moves the anchor.
+        resize(198, 100);
+        resize(199, 300);
+        chat.frame(true);
+        for (let i = 0; i < 20; i++) chat.frame();
+        const { contentLength } = chat.ref.current!.getState();
+        expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
     } finally {
         chat.unmount();
     }
@@ -338,6 +400,69 @@ test("holds the space of an end inset until the Android scroll view has applied 
             chat.frame();
             expect(chat.native).toEqual({ extent: contentLength - inset, offset });
         }
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("stays at the end when rows fold and grow while the keyboard closes", () => {
+    const sizes = new Map<number, number>();
+    const all = Array.from({ length: 60 }, (_, i) => i);
+    const chat = openChat((index) => sizes.get(index) ?? 150, {
+        alignItemsAtEnd: true,
+        data: all,
+        inset: 120,
+        maintainScrollAtEnd: true,
+        maintainVisibleContentPosition: true,
+    });
+    const end = () => chat.native.extent + 120 - HEIGHT;
+    const frames = (count: number) => {
+        for (let i = 0; i < count; i++) chat.frame();
+    };
+    const list = () => chat.ref.current as unknown as Record<string, (inset: { bottom: number }) => void>;
+    try {
+        chat.applyInset();
+        frames(40);
+        expect(chat.native.offset).toBe(end());
+        act(() => list().reportContentInsetForScrollInternal({ bottom: 380 }));
+        chat.moveKeyboard(chat.native.offset + 260, 380);
+        frames(5);
+        // The controller moves the content back. Its smaller inset has yet to reach the list.
+        chat.moveKeyboard(chat.native.offset - 100, 380);
+        chat.load(all.slice(10));
+        chat.frame();
+        chat.moveKeyboard(end(), 120);
+        frames(3);
+        // The list still counts the keyboard, so it follows an end that native cannot reach.
+        sizes.set(57, 160);
+        act(() => chat.ref.current!.setItemSize("57", { height: 160, width: WIDTH }));
+        frames(1);
+        sizes.set(59, 360);
+        act(() => {
+            list().reportContentInset({ bottom: 120 });
+            chat.ref.current!.setItemSize("59", { height: 360, width: WIDTH });
+        });
+        // Another row grows before the new height has mounted.
+        sizes.set(58, 180);
+        act(() => chat.ref.current!.setItemSize("58", { height: 180, width: WIDTH }));
+        // A reply that streams would move the end again before a delayed write.
+        frames(4);
+        expect(chat.native.offset).toBe(end());
+        expect(chat.ref.current!.getState().isAtEnd).toBe(true);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("clearing a reported inset does not restore the opening estimate", () => {
+    const chat = openChat(() => 150, { inset: 90 });
+    try {
+        chat.frame();
+        chat.applyInset();
+        chat.frame();
+        act(() => chat.ref.current!.reportContentInset());
+        chat.frame();
+        expect(chat.ref.current!.getState().contentLength).toBe(200 * 150);
     } finally {
         chat.unmount();
     }
@@ -435,6 +560,74 @@ test("opens an empty list without asking for the size of a missing item", () => 
     }
 });
 
+for (const coalesced of [false, true])
+    for (const keep of [true, false])
+        test(`opens at the end when rows arrive after an empty Android list has shown (${coalesced ? "one mount" : "two mounts"}, anchor ${keep})`, () => {
+            const chat = openChat((index) => 80 + (index % 5) * 40, {
+                coalesced,
+                data: [],
+                maintainScrollAtEnd: true,
+                maintainVisibleContentPosition: keep,
+            });
+            try {
+                for (let i = 0; i < 40; i++) chat.frame();
+                expect(chat.commits).toEqual([]);
+                chat.load(Array.from({ length: 200 }, (_, i) => i));
+                // The rows stay hidden until they are measured.
+                expect(chat.commits[0].opacity).toBe(0);
+                expect(chat.commits.at(-1)!.opacity).toBe(1);
+                chat.frame();
+                const { contentLength } = chat.ref.current!.getState();
+                // The anchor shows the end in the first frame. Without it a command follows the rows.
+                if (keep) expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
+                for (let i = 0; i < 40; i++) chat.frame();
+                const settled = chat.ref.current!.getState().contentLength;
+                expect(chat.native).toEqual({ extent: settled, offset: settled - HEIGHT });
+                expect(chat.ref.current!.getState().isFollowingEnd).toBe(true);
+            } finally {
+                chat.unmount();
+            }
+        });
+
+// A jump out of the mounted rows and a short one inside them.
+for (const coalesced of [false, true])
+    for (const keep of [true, false])
+        for (const target of [5000, 200 * 150 - HEIGHT - 100])
+            test(`a scroll to ${target} that onReady asks for is not lost when rows arrive late (${coalesced ? "one mount" : "two mounts"}, anchor ${keep})`, () => {
+                const ref = React.createRef<Handle>();
+                const chat = openChat(() => 150, {
+                    coalesced,
+                    data: [],
+                    maintainScrollAtEnd: true,
+                    maintainVisibleContentPosition: keep,
+                    onReady: () => void ref.current!.scrollToOffset({ animated: false, offset: target }),
+                    ref,
+                });
+                try {
+                    for (let i = 0; i < 40; i++) chat.frame();
+                    chat.load(Array.from({ length: 200 }, (_, i) => i));
+                    for (let i = 0; i < 60; i++) chat.frame();
+                    expect([chat.native.offset, ref.current!.getState().scroll]).toEqual([target, target]);
+                    // The empty host never displayed rows at its old offset.
+                    expect(chat.rendered).not.toContain(0);
+                } finally {
+                    chat.unmount();
+                }
+            });
+
+for (const coalesced of [false, true])
+    test(`opens at the end when the first rows are replaced before they show (${coalesced ? "one mount" : "two mounts"})`, () => {
+        const chat = openChat(() => 150, { coalesced, maintainScrollAtEnd: true, missingRow: 199 });
+        try {
+            chat.load([]);
+            chat.load(Array.from({ length: 150 }, (_, i) => i));
+            for (let i = 0; i < 60; i++) chat.frame();
+            expect(chat.native).toEqual({ extent: 150 * 150, offset: 150 * 150 - HEIGHT });
+        } finally {
+            chat.unmount();
+        }
+    });
+
 test("opens a short list at the bottom when its first row has no height", () => {
     const chat = openChat((index) => (index ? 100 : 0), { alignItemsAtEnd: true, data: [0, 1, 2] });
     try {
@@ -514,3 +707,83 @@ test.each(["android", "ios"])("fills the %s window if the last measurement never
         chat.unmount();
     }
 });
+
+test.each([undefined, 0])("mounts the measured last index without a scroll command (inset %s)", (inset) => {
+    const chat = openChat((index) => 80 + (index % 5) * 40, { inset, lastIndex: true, maintainScrollAtEnd: true });
+    try {
+        const { scroll, contentLength } = chat.ref.current!.getState();
+        expect(scroll).toBeGreaterThan(0);
+        expect(chat.commits.at(-1)?.opacity).toBe(1);
+        expect(chat.commands).toEqual([]);
+        chat.frame();
+        expect(chat.native.offset).toBeCloseTo(contentLength - HEIGHT, 0);
+        expect(chat.commands).toEqual([]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("onReady can override a mounted last-index offset", async () => {
+    const listRef = React.createRef<Handle>();
+    const chat = openChat(() => 150, {
+        inset: 0,
+        lastIndex: true,
+        maintainScrollAtEnd: true,
+        onReady: () => {
+            void listRef.current!.scrollToOffset({ animated: false, offset: 29200 });
+        },
+        ref: listRef,
+    });
+    try {
+        for (let i = 0; i < 40; i++) {
+            chat.frame();
+            await Promise.resolve();
+        }
+        expect(chat.native.offset).toBe(29200);
+        expect(listRef.current!.getState().scroll).toBe(29200);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("a last-index target with an explicit gap keeps normal placement", () => {
+    const chat = openChat(() => 150, { lastIndex: true, viewOffset: 20 });
+    try {
+        expect(chat.commits.every((commit) => commit.extent < 500000)).toBe(true);
+        expect(chat.commands.length).toBeGreaterThan(0);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("a missing row measurement cannot leave a last-index chat hidden", () => {
+    const chat = openChat(() => 150, { lastIndex: true, missingRow: 199 });
+    try {
+        expect(chat.commits.at(-1)?.opacity).toBe(0);
+        act(() => clock.advance(449));
+        expect(chat.commits.at(-1)?.opacity).toBe(0);
+        act(() => clock.advance(1));
+        expect(chat.commits.at(-1)?.opacity).toBe(1);
+        expect(chat.commands).toEqual([]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+for (const numColumns of [1, 2])
+    test(`the first Android extent can hold the learned end with ${numColumns} columns`, () => {
+        const chat = openChat(() => 180, {
+            data: Array.from({ length: 10000 }, (_, i) => i),
+            maintainScrollAtEnd: true,
+            numColumns,
+        });
+        try {
+            const shown = chat.commits.at(-1)!;
+            expect(shown.opacity).toBe(1);
+            expect(shown.extent).toBeGreaterThan(500000);
+            expect(chat.commits[0].extent).toBeGreaterThanOrEqual(shown.extent);
+            expect(chat.commands).toHaveLength(0);
+        } finally {
+            chat.unmount();
+        }
+    });
