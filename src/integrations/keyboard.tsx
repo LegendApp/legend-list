@@ -34,7 +34,11 @@ import Reanimated, {
 import type { AnchoredEndSpaceConfig } from "@legendapp/list/react";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { internal } from "@legendapp/list/react-native";
-import { AnimatedLegendList, type AnimatedLegendListProps } from "@legendapp/list/reanimated";
+import {
+    AnimatedLegendList,
+    type AnimatedLegendListDataSourceProps,
+    type AnimatedLegendListProps,
+} from "@legendapp/list/reanimated";
 
 const { typedForwardRef, useCombinedRef } = internal;
 
@@ -145,8 +149,8 @@ type KeyboardChatScrollViewPropsUnique = Omit<
     | "offset"
 >;
 
-type KeyboardAwareLegendListProps<ItemT> = Omit<
-    AnimatedLegendListProps<ItemT>,
+type KeyboardAwareLegendListPropsOverrides<Props> = Omit<
+    Props,
     "anchoredEndSpace" | "contentInsetEndAdjustment" | "renderScrollComponent"
 > &
     KeyboardChatScrollViewPropsUnique & {
@@ -155,13 +159,21 @@ type KeyboardAwareLegendListProps<ItemT> = Omit<
         keyboardOffset?: number;
     };
 
+type KeyboardAwareLegendListProps<ItemT> = KeyboardAwareLegendListPropsOverrides<AnimatedLegendListProps<ItemT>>;
+type KeyboardAwareLegendListDataSourceProps<ItemT> = KeyboardAwareLegendListPropsOverrides<
+    AnimatedLegendListDataSourceProps<ItemT>
+>;
+
 type KeyboardChatScrollViewContentInsets = Parameters<
     NonNullable<KeyboardChatScrollViewProps["onContentInsetChange"]>
 >[0];
 
 type KeyboardViewabilityListRef = LegendListRef & {
     reportViewabilityInsetEndInternal?: (inset: number) => void;
-    reportContentInsetForScrollInternal?: LegendListRef["reportContentInset"];
+    reportContentInsetForScrollInternal?: (
+        inset: Parameters<LegendListRef["reportContentInset"]>[0],
+        options?: { keepInitialScrollAtEnd?: boolean },
+    ) => void;
 };
 
 type ScrollMessageToEndOptions = {
@@ -185,7 +197,7 @@ type KeyboardChatComposerInsetListRef = {
 };
 
 type KeyboardChatComposerRef = {
-    current: Pick<View, "measure"> | null;
+    current: Pick<React.ComponentRef<typeof View>, "measure"> | null;
 };
 
 export function useKeyboardChatComposerInset(
@@ -307,7 +319,7 @@ export function useKeyboardScrollToEnd({ freeze: freezeProp, listRef }: UseKeybo
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
 export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList<ItemT>(
-    props: KeyboardAwareLegendListProps<ItemT>,
+    props: KeyboardAwareLegendListProps<ItemT> | KeyboardAwareLegendListDataSourceProps<ItemT>,
     forwardedRef: ForwardedRef<LegendListRef>,
 ) {
     const {
@@ -331,7 +343,10 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     const scrollRef = useAnimatedRef<React.ElementRef<typeof Reanimated.ScrollView>>();
     const combinedScrollRef = useCombinedRef<React.ElementRef<typeof Reanimated.ScrollView>>(scrollRef, refScrollView);
     const scrollOffset = useScrollViewOffset(scrollRef);
-    const dimensions = useSharedValue({ content: 0, viewport: 0 });
+    // One value per handler: JS writes apply on the UI runtime later, so onLayout and
+    // onContentSizeChange spreading one shared object in the same frame would drop a field.
+    const contentHeight = useSharedValue(0);
+    const viewportHeight = useSharedValue(0);
     const frozenClose = useSharedValue(false);
     const closeOffset = useSharedValue(0);
     const endScrollFreeze = typeof freeze === "object" ? getEndScrollFreeze(freeze) : undefined;
@@ -342,6 +357,22 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     const keyboardTarget = useSharedValue(initialKeyboardHeight);
     // Worklets deep-copy captured objects; keep only the primitive in the reaction scope.
     const isHorizontal = !!rest.horizontal;
+    // Android applies the inset after the first layout, but the first frame already opens at the end.
+    const [initialInset] = React.useState(() => {
+        if (Platform.OS !== "android" || isHorizontal) return;
+        if (rest.initialScrollAtEnd && contentInsetEndAdjustment) return Math.max(0, contentInsetEndAdjustment.value);
+        // The list can mount the last row directly when no keyboard padding is pending.
+        if (
+            !initialKeyboardHeight &&
+            !contentInsetEndAdjustment &&
+            !rest.contentInset?.bottom &&
+            rest.synchronous &&
+            !anchoredEndSpace &&
+            typeof rest.initialScrollIndex === "object" &&
+            rest.initialScrollIndex?.viewPosition === 1
+        )
+            return 0;
+    });
     const reportViewabilityInset = useCallback((inset: number) => {
         refLegendList.current?.reportViewabilityInsetEndInternal?.(inset);
     }, []);
@@ -407,9 +438,9 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
         (keyboardInset = 0) => {
             "worklet";
             const padding = keyboardInset + (contentInsetEndAdjustment?.value ?? 0);
-            return staticBottomInset + Math.min(dimensions.value.viewport, Math.max(blankSpace.value, padding));
+            return staticBottomInset + Math.min(viewportHeight.value, Math.max(blankSpace.value, padding));
         },
-        [blankSpace, contentInsetEndAdjustment, dimensions, staticBottomInset],
+        [blankSpace, contentInsetEndAdjustment, staticBottomInset, viewportHeight],
     );
     const onContentInsetChange = useCallback(
         (insets: KeyboardChatScrollViewContentInsets) => {
@@ -423,6 +454,9 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                     top: Math.max(0, (insets.top ?? 0) - (staticInset.top ?? 0)),
                 };
             }
+            // Before its first layout the scroll view has no inset to report.
+            if (initialInset !== undefined && !reportedInsets.current && !insets.bottom && !viewportHeight.value)
+                return;
             reportedInsets.current = insets;
             const list = refLegendList.current;
             // Frozen controller padding still includes the keyboard when the composer changes.
@@ -433,12 +467,18 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 list?.reportContentInsetForScrollInternal
             ) {
                 // The controller owns keyboard movement in both directions; end-follow would fight it.
-                list.reportContentInsetForScrollInternal(insets);
+                // On iOS it moves the content once per inset change, from the offset it sees, while an
+                // initial scroll-at-end keeps sending its own end. Keep that end at this inset unless the
+                // controller never lifts. Android's controller scrolls every frame of the keyboard
+                // animation, so the list stays out of its way there.
+                list.reportContentInsetForScrollInternal(insets, {
+                    keepInitialScrollAtEnd: Platform.OS === "ios" && keyboardLiftBehavior !== "never",
+                });
             } else {
                 list?.reportContentInset(insets);
             }
         },
-        [endScrollFreeze, getEndInset, keyboard, keyboardTarget],
+        [endScrollFreeze, getEndInset, keyboard, keyboardLiftBehavior, keyboardTarget, initialInset, viewportHeight],
     );
     const reportClosingInset = useCallback((bottom: number) => {
         refLegendList.current?.reportContentInset({ ...reportedInsets.current, bottom });
@@ -448,7 +488,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
         keyboardCloses.set(freeze, {
             prepare: () => {
                 const report = refLegendList.current?.reportContentInsetForScrollInternal;
-                if (isHorizontal || !dimensions.value.viewport || keyboard.value.height === 0 || !report) return false;
+                if (isHorizontal || !viewportHeight.value || keyboard.value.height === 0 || !report) return false;
                 report({ ...reportedInsets.current, bottom: getEndInset() });
                 return true;
             },
@@ -461,7 +501,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
         return () => {
             keyboardCloses.delete(freeze);
         };
-    }, [dimensions, freeze, getEndInset, isHorizontal, keyboard]);
+    }, [freeze, getEndInset, isHorizontal, keyboard, viewportHeight]);
     useAnimatedReaction(
         () =>
             frozenClose.value && endScrollFreeze?.value === "immediate" && typeof freeze === "object" && freeze.value
@@ -472,10 +512,10 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 frozenClose.value = false;
                 return;
             }
-            if (isHorizontal || !dimensions.value.viewport) return;
+            if (isHorizontal || !viewportHeight.value) return;
             closeOffset.value = Math.min(closeOffset.value, current.scroll);
             const keyboardInset = Math.max(0, current.height - (keyboardOffset ?? 0) * keyboard.value.progress);
-            const contentEnd = dimensions.value.content - dimensions.value.viewport;
+            const contentEnd = contentHeight.value - viewportHeight.value;
             const keyboardEndInset = getEndInset(keyboardInset);
             // Keep a monotonic ceiling across overlapping requests (#557).
             const inset = Math.max(getEndInset(), Math.min(keyboardEndInset, closeOffset.value - contentEnd));
@@ -500,11 +540,11 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                     offset={keyboardOffset}
                     onContentInsetChange={onContentInsetChange}
                     onContentSizeChange={(width, height) => {
-                        dimensions.value = { ...dimensions.value, content: height };
+                        contentHeight.value = height;
                         scrollProps.onContentSizeChange?.(width, height);
                     }}
                     onLayout={(event) => {
-                        dimensions.value = { ...dimensions.value, viewport: event.nativeEvent.layout.height };
+                        viewportHeight.value = event.nativeEvent.layout.height;
                         scrollProps.onLayout?.(event);
                     }}
                 />
@@ -513,20 +553,22 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
         [
             applyWorkaroundForContentInsetHitTestBug,
             blankSpace,
+            contentHeight,
             contentInsetEndAdjustment,
-            dimensions,
             freeze,
             keyboardLiftBehavior,
             keyboardOffset,
             onContentInsetChange,
+            viewportHeight,
         ],
     );
 
     const AnimatedLegendListInternal = AnimatedLegendList as unknown as React.ComponentType<
-        AnimatedLegendListProps<ItemT> & {
+        (AnimatedLegendListProps<ItemT> | AnimatedLegendListDataSourceProps<ItemT>) & {
             anchoredEndSpace?: AnchoredEndSpaceConfig;
             anchoredEndSpaceOwnerInternal?: "list" | "scroll";
             contentExtentComponentInternal?: typeof ReanimatedContentExtent;
+            initialContentInsetEndInternal?: number;
             ref?: ForwardedRef<LegendListRef>;
         }
     >;
@@ -537,6 +579,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 anchoredEndSpace={anchoredEndSpaceWithBlankSpace}
                 anchoredEndSpaceOwnerInternal="scroll"
                 contentExtentComponentInternal={ReanimatedContentExtent}
+                initialContentInsetEndInternal={initialInset}
                 ref={combinedRef}
                 refScrollView={combinedScrollRef}
                 renderScrollComponent={memoList}
@@ -544,4 +587,9 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
             />
         </HoldContentShrinkContext.Provider>
     );
-});
+}) as {
+    <ItemT>(
+        props: KeyboardAwareLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
+    ): React.ReactElement | null;
+    <ItemT>(props: KeyboardAwareLegendListProps<ItemT> & React.RefAttributes<LegendListRef>): React.ReactElement | null;
+};

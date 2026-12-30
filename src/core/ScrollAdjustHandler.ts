@@ -1,45 +1,42 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
-import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
-import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
 import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
-import { getMaintainedWebEndOffset } from "@/core/getCurrentTargetOffset";
+import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { type StateContext, set$ } from "@/state/state";
-import type { ScrollTarget } from "@/types.internal";
+import type { InternalScrollTarget } from "@/types.internal";
+
+function doesPlatformAdjustBreakScroll() {
+    return PlatformAdjustBreaksScroll || Platform.OS === "macos";
+}
 
 export class ScrollAdjustHandler {
     private appliedAdjust = 0;
     private pendingAdjust = 0;
     private supersededAdjust = 0;
     private ctx: StateContext;
-    private webAdjustSignal?: number;
-    private webAdjustment?: { expected: number; observed: number };
+    webAdjustSignal?: number;
+    webAdjustment?: { expected: number; observed: number };
 
     constructor(ctx: StateContext) {
         this.ctx = ctx;
     }
-    isRelativeWebAdjust(signal: number) {
-        return signal === this.webAdjustSignal;
-    }
-    getWebAdjustRemainder(observed: number) {
-        return this.webAdjustment?.observed === observed ? this.webAdjustment.expected - observed : 0;
-    }
-    recordWebAdjust(expected: number, observed: number) {
-        // A browser clamp consumes rejected distance; only subpixel rounding
-        // remains credit for the next relative correction.
-        this.webAdjustment = { expected: Math.abs(expected - observed) < 1 ? expected : observed, observed };
-    }
     requestAdjust(add: number) {
         const scrollingTo = this.ctx.state.scrollingTo;
+        const shouldDeferAdjust =
+            doesPlatformAdjustBreakScroll() &&
+            !!scrollingTo &&
+            !scrollingTo.isInitialScroll &&
+            (scrollingTo.animated || Platform.OS === "macos");
 
-        if (PlatformAdjustBreaksScroll && scrollingTo?.animated && !scrollingTo.isInitialScroll) {
+        if (shouldDeferAdjust) {
             this.pendingAdjust += add;
-            set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
+            set$(this.ctx, Signal.scrollAdjustPending, this.pendingAdjust);
         } else {
             this.appliedAdjust += add;
-            if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
-            set$(this.ctx, "scrollAdjust", this.appliedAdjust);
+            if (Platform.isWeb) this.webAdjustSignal = this.appliedAdjust;
+            set$(this.ctx, Signal.scrollAdjust, this.appliedAdjust);
         }
 
         if (this.ctx.state.scrollingTo) {
@@ -57,11 +54,9 @@ export class ScrollAdjustHandler {
     supersedePendingAdjust() {
         this.supersededAdjust = this.pendingAdjust;
     }
-    commitPendingAdjust(scrollTarget?: ScrollTarget) {
-        if (PlatformAdjustBreaksScroll) {
-            // On web and Android, adjust during a scrollTo breaks the scrollTo,
-            // so we need to set scrollAdjustPending while doing the scrollTo
-            // and then do the normal scrollBy when it's finished.
+    commitPendingAdjust(scrollTarget?: InternalScrollTarget) {
+        if (doesPlatformAdjustBreakScroll()) {
+            // Defer adjustments on platforms where they interrupt an active scroll.
             const state = this.ctx.state;
             const pending = this.pendingAdjust;
             // Only a replacement's own offset target excludes what a superseded animation deferred
@@ -72,27 +67,16 @@ export class ScrollAdjustHandler {
             this.supersededAdjust = 0;
 
             if (pending !== 0) {
-                let targetScroll: number;
+                // Indexed destinations already include any deferred layout changes.
+                const targetScroll =
+                    scrollTarget?.index !== undefined
+                        ? getCurrentTargetOffset(this.ctx, scrollTarget)
+                        : clampScrollOffset(this.ctx, state.scroll + pending - superseded, {
+                              clampToContentContainerMinSize:
+                                  !scrollTarget || scrollTarget.clampToContentContainerMinSize,
+                          });
 
-                // If we have a scroll target with an index, recalculate the correct
-                // position based on where the target item is NOW, not just add pendingAdjust
-                const maintainedEnd = scrollTarget && getMaintainedWebEndOffset(this.ctx, scrollTarget);
-                if (maintainedEnd !== undefined) {
-                    targetScroll = maintainedEnd;
-                } else if (scrollTarget?.index !== undefined) {
-                    // Get the target item's current position
-                    const currentOffset = calculateOffsetForIndex(this.ctx, scrollTarget.index);
-                    // Apply viewOffset and viewPosition to get the final scroll position
-                    targetScroll = calculateOffsetWithOffsetPosition(this.ctx, currentOffset, scrollTarget);
-                    targetScroll = clampScrollOffset(this.ctx, targetScroll, scrollTarget);
-                } else {
-                    // Fallback: just add pending to current scroll
-                    targetScroll = clampScrollOffset(this.ctx, state.scroll + pending - superseded, {
-                        clampToContentContainerMinSize: !scrollTarget || scrollTarget.clampToContentContainerMinSize,
-                    });
-                }
-
-                const adjustment = targetScroll - state.scroll;
+                const adjustment = targetScroll - state.scrollPending;
 
                 if (Math.abs(adjustment) > 0.1 || Math.abs(pending) > 0.1) {
                     this.appliedAdjust += adjustment;
@@ -100,11 +84,11 @@ export class ScrollAdjustHandler {
 
                     state.scrollForNextCalculateItemsInView = undefined;
 
-                    this.webAdjustSignal = undefined;
-                    set$(this.ctx, "scrollAdjust", this.appliedAdjust);
+                    if (Platform.isWeb) this.webAdjustSignal = undefined;
+                    set$(this.ctx, Signal.scrollAdjust, this.appliedAdjust);
                 }
 
-                set$(this.ctx, "scrollAdjustPending", 0);
+                set$(this.ctx, Signal.scrollAdjustPending, 0);
                 calculateItemsInView(this.ctx);
             }
         }

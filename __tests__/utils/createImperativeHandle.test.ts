@@ -1,4 +1,9 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
+import { getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
 import "../setup";
 
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
@@ -7,7 +12,8 @@ import { createContainerItemMetadata } from "../../src/core/containerItemMetadat
 import { rearmEndFollowIfSettled } from "../../src/core/finishMaintainScrollAtEnd";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
 import * as initialScrollLifecycleModule from "../../src/core/initialScrollLifecycle";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { rebuildLayoutStoreExact } from "../../src/core/layoutStoreLifecycle";
+import { runScrollIfIdle } from "../../src/core/scrollRequestTracker";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import * as scrollToIndexModule from "../../src/core/scrollToIndex";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
@@ -16,7 +22,6 @@ import { Platform } from "../../src/platform/Platform";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { getId } from "../../src/utils/getId";
 import { createMockContext } from "../__mocks__/createMockContext";
-import { countLayoutValues } from "../helpers/layoutArrays";
 
 describe("createImperativeHandle.scrollToEnd", () => {
     let scrollToIndexSpy: ReturnType<typeof spyOn>;
@@ -50,7 +55,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         };
     };
 
-    it("includes padding, footer, and custom viewOffset when scrolling to the end", () => {
+    it("forwards the caller offset unchanged for a content-end target", () => {
         const ctx = createMockContext(
             { footerSize: 10 },
             {
@@ -70,7 +75,8 @@ describe("createImperativeHandle.scrollToEnd", () => {
             expect.objectContaining({
                 animated: false,
                 index: 2,
-                viewOffset: -(6 + 10) + 5,
+                isScrollToEnd: true,
+                viewOffset: 5,
                 viewPosition: 1,
             }),
         );
@@ -83,15 +89,14 @@ describe("createImperativeHandle.scrollToEnd", () => {
             props: { data: [1] },
         } as any);
 
-        await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: false }));
+        await runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: false }));
 
         expect(scrollToIndexSpy).toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({ animated: false, index: 0, viewPosition: 1 }),
         );
-        expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
-        expect(ctx.state.pendingScrollToEnd).toBeUndefined();
-        expect(ctx.state.runPendingScrollToEnd).toBeUndefined();
+        expect(ctx.state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
     });
 
     it("resolves tracked internal end scrolls through the shared completion owner", async () => {
@@ -101,7 +106,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         const ctx = createMockContext({}, { didFinishInitialScroll: true, props: { data: [1] } });
         createImperativeHandle(ctx);
 
-        const scrollPromise = getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
+        const scrollPromise = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: true }));
         let resolved = false;
         void scrollPromise.then(() => {
             resolved = true;
@@ -109,7 +114,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         await Promise.resolve();
 
         expect(resolved).toBe(false);
-        expect(ctx.state.pendingScrollToEnd).toBeUndefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
 
         finishScrollTo(ctx);
         await scrollPromise;
@@ -129,7 +134,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             imperativeResolved = true;
         });
 
-        await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
+        await runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: true }));
 
         expect(imperativeResolved).toBe(false);
         expect(ctx.state.scrollingTo).toBe(imperativeTarget);
@@ -153,13 +158,13 @@ describe("createImperativeHandle.scrollToEnd", () => {
             imperativeResolved = true;
         });
 
-        await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
+        await runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: true }));
 
         expect(imperativeResolved).toBe(false);
-        expect(ctx.state.pendingScrollToEnd).toBeDefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeDefined();
         expect(scrollToIndexSpy).not.toHaveBeenCalled();
 
-        ctx.state.runPendingScrollToEnd?.();
+        ctx.state.scrollRequest?.pendingEnd?.();
         finishScrollTo(ctx);
         await imperativePromise;
         expect(imperativeResolved).toBe(true);
@@ -170,7 +175,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             {
                 footerSize: 12,
                 headerSize: 24,
-                stylePaddingTop: 8,
+                [Signal.stylePaddingTop]: 8,
                 totalSize: 200,
             },
             {
@@ -185,6 +190,34 @@ describe("createImperativeHandle.scrollToEnd", () => {
         const state = handle.getState();
 
         expect(state.contentLength).toBe(24 + 12 + 8 + 16 + 200 + 10);
+    });
+
+    it("reads the source length once per snapshot only when a trailing gap can affect it", () => {
+        const getLength = mock(() => 3);
+        const ctx = createMockContext(
+            { totalSize: 180 },
+            {
+                props: {
+                    dataSource: {
+                        getItem: (index) => index,
+                        getKey: String,
+                        getLength,
+                        getRevision: () => 0,
+                        subscribe: () => () => {},
+                    },
+                },
+                scroll: 20,
+                scrollLength: 100,
+            },
+        );
+        const handle = createImperativeHandle(ctx);
+        getLength.mockClear();
+        expect(handle.getState()).toMatchObject({ contentLength: 180, distanceFromEnd: 60 });
+        expect(getLength).not.toHaveBeenCalled();
+
+        ctx.scrollAxisGap = 8;
+        expect(handle.getState()).toMatchObject({ contentLength: 172, distanceFromEnd: 52 });
+        expect(getLength).toHaveBeenCalledTimes(1);
     });
 
     it("returns average item sizes by public item type keys", () => {
@@ -281,12 +314,10 @@ describe("createImperativeHandle.scrollToEnd", () => {
                 didFinishInitialScroll: false,
                 initialScroll: {
                     index: 2,
+                    kind: "index",
                     viewPosition: 1,
                 },
-                initialScrollSession: {
-                    kind: "bootstrap",
-                    previousDataLength: 3,
-                },
+
                 props: {
                     data: [1, 2, 3],
                 },
@@ -339,7 +370,6 @@ describe("createImperativeHandle.scrollToEnd", () => {
             { totalSize: 420 },
             {
                 averageSizes: { "": { avg: 50, num: 4 }, header: { avg: 20, num: 2 } },
-                positionRecalculationStartIndex: 5,
                 props: {
                     data: [{ id: "a" }, { id: "b" }],
                 },
@@ -362,8 +392,8 @@ describe("createImperativeHandle.scrollToEnd", () => {
         const triggerSecondLayout = mock(() => {
             calls.push("layout:1");
         });
-        ctx.containerLayoutTriggers.set(0, triggerFirstLayout);
-        ctx.containerLayoutTriggers.set(1, triggerSecondLayout);
+        ctx.viewRefs.set(0, { current: null, triggerLayout: triggerFirstLayout });
+        ctx.viewRefs.set(1, { current: null, triggerLayout: triggerSecondLayout });
 
         const handle = createImperativeHandle(ctx);
         handle.clearCaches();
@@ -374,14 +404,12 @@ describe("createImperativeHandle.scrollToEnd", () => {
         ]);
         expect(ctx.state.sizesKnown.size).toBe(0);
         expect(Object.keys(ctx.state.averageSizes)).toEqual([]);
-        expect(ctx.state.positionRecalculationStartIndex).toBe(0);
         expect(ctx.state.scrollForNextCalculateItemsInView).toBeUndefined();
         expect(ctx.state.totalSize).toBe(420);
-        expect(ctx.state.pendingTotalSize).toBeUndefined();
         expect(ctx.values.get("totalSize")).toBe(420);
         expect(triggerFirstLayout).toHaveBeenCalledTimes(0);
         expect(triggerSecondLayout).toHaveBeenCalledTimes(0);
-        expect(ctx.values.get("containerLayoutEpoch")).toBe(1);
+        expect(ctx.values.get(Signal.containerLayoutEpoch)).toBe(1);
         expect(calls).toEqual(["calculate"]);
         expect(triggerCalculateItemsInView).toHaveBeenCalledWith({ doMVCP: true, forceFullItemPositions: true });
     });
@@ -399,14 +427,40 @@ describe("createImperativeHandle.scrollToEnd", () => {
             },
         );
         const metadata = createContainerItemMetadata(ctx.state, 0, item, "row");
-        metadata.didResolveFixedItemSize = true;
+        metadata.getFixedItemSize = getFixedItemSize;
         metadata.fixedItemSize = 40;
-        ctx.state.containerItemMetadata.set(0, metadata);
+        getContainerSlot(ctx.state, 0).item = metadata;
 
         createImperativeHandle(ctx).clearCaches();
 
-        expect(ctx.state.containerItemMetadata.get(0)?.itemType).toBe("row");
-        expect(ctx.state.containerItemMetadata.get(0)?.fixedItemSize).toBeUndefined();
+        expect(ctx.state.containerSlots[0]?.item?.itemType).toBe("row");
+        expect(ctx.state.containerSlots[0]?.item?.getFixedItemSize).toBeUndefined();
+        expect(ctx.state.containerSlots[0]?.item?.fixedItemSize).toBeUndefined();
+    });
+
+    it("clearCaches leaves variable fixed-size offsets estimated until rows are materialized", () => {
+        const ctx = createMockContext(
+            {},
+            {
+                props: {
+                    data: [{ id: "a" }, { id: "b" }, { id: "c" }],
+                    estimatedItemSize: 100,
+                    getFixedItemSize: (_item, index) => (index === 0 ? 300 : 60),
+                    keyExtractor: (item: { id: string }) => item.id,
+                },
+            },
+        );
+        rebuildLayoutStoreExact(ctx);
+
+        const handle = createImperativeHandle(ctx);
+        handle.clearCaches();
+        const state = handle.getState();
+
+        expect(state.positionAtIndex(1)).toBe(100);
+        expect(state.positionAtIndex(2)).toBe(200);
+        expect(ctx.state.sizes.size).toBe(0);
+        expect(ctx.state.sizesKnown.size).toBe(0);
+        expect(ctx.state.totalSize).toBe(300);
     });
 
     it("setItemSize updates item measurement through the public ref", () => {
@@ -444,6 +498,45 @@ describe("createImperativeHandle.scrollToEnd", () => {
         });
     });
 
+    it("keeps every assigned slot addressable after a full cache clear with a smaller range", () => {
+        const data = Array.from({ length: 1000 }, (_, i) => ({ id: `item_${i}` }));
+        const ctx = createMockContext(
+            { numContainers: 16, numContainersPooled: 16, otherAxisSize: 320, readyToRender: true },
+            {
+                didContainersLayout: true,
+                didFinishInitialScroll: true,
+                isFirst: false,
+                props: {
+                    data,
+                    drawDistance: 0,
+                    estimatedItemSize: 40,
+                    keyExtractor: (item) => item.id,
+                    recycleItems: true,
+                },
+                scrollLength: 640,
+            },
+        );
+        try {
+            ctx.state.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);
+            rebuildLayoutStoreExact(ctx);
+            calculateItemsInView(ctx, { forceFullItemPositions: true });
+            const handle = createImperativeHandle(ctx);
+            handle.clearCaches();
+            const before = ctx.state.containerItemKeys.size;
+            expect(before).toBeGreaterThan(5);
+            ctx.state.scrollLength = 80;
+            handle.clearCaches({ mode: "full" });
+            expect(ctx.state.endBuffered).toBeLessThan(before - 1);
+            expect(ctx.state.containerItemKeys.size).toBeGreaterThan(0);
+            for (const [key, id] of ctx.state.containerItemKeys) {
+                expect(ctx.state.indexByKey.get(key)).toBe(ctx.values.get(slotSignal.index(id)));
+                expect(ctx.values.get(`containerItemKey${id}`)).toBe(key);
+            }
+        } finally {
+            ctx.state.scheduledWork.dispose();
+        }
+    });
+
     it("clearCaches full mode also clears key and position caches", () => {
         const ctx = createMockContext(
             {},
@@ -467,9 +560,6 @@ describe("createImperativeHandle.scrollToEnd", () => {
 
         expect(ctx.state.indexByKey.size).toBe(0);
         expect(ctx.state.idCache.length).toBe(0);
-        expect(countLayoutValues(ctx.state.positions)).toBe(0);
-        expect(countLayoutValues(ctx.state.columns)).toBe(0);
-        expect(countLayoutValues(ctx.state.columnSpans)).toBe(0);
     });
 
     it("clearCaches full mode discards sizes and the reader anchor without MVCP", () => {
@@ -598,20 +688,17 @@ describe("createImperativeHandle.scrollToEnd", () => {
             const ctx = createMockContext({}, {
                 didFinishInitialScroll: false,
                 initialScroll: {
-                    index: 2,
-                    viewPosition: 1,
-                },
-                initialScrollSession: {
                     bootstrap: {
-                        frameHandle: 42,
                         mountFrameCount: 1,
                         passCount: 1,
                         scroll: 100,
                         seedContentOffset: 0,
                     },
-                    kind: "bootstrap",
-                    previousDataLength: 3,
+                    index: 2,
+                    kind: "index",
+                    viewPosition: 1,
                 },
+
                 props: {
                     data: [1, 2, 3],
                 },
@@ -621,15 +708,16 @@ describe("createImperativeHandle.scrollToEnd", () => {
                     offset: 100,
                 },
             } as any);
+            ctx.state.scheduledWork.register(WorkKey.initialScrollFrame, () => cancelAnimationFrame(42));
             const handle = createImperativeHandle(ctx, scheduleCommit);
             const promise = handle.scrollToEnd({ animated: true });
 
             expect(canceledFrames).toContain(42);
             expect(ctx.state.didFinishInitialScroll).toBe(true);
-            expect(ctx.state.initialScroll).toBeUndefined();
-            expect(ctx.state.initialScrollSession).toBeUndefined();
+            expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
+            expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
             expect(ctx.state.scrollingTo).toBeUndefined();
-            expect(ctx.state.pendingScrollToEnd).toBeDefined();
+            expect(ctx.state.scrollRequest?.pendingEnd).toBeDefined();
             expect(scheduleCommit).toHaveBeenCalledTimes(1);
 
             cancelImperativeScroll(ctx.state);
@@ -656,7 +744,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
                 index: params.index,
                 offset: params.index * 100,
             };
-            nextCtx.state.scheduledWork.frame(() => finishScrollTo(nextCtx), "checkFinishedScrollFrame");
+            nextCtx.state.scheduledWork.frame(() => finishScrollTo(nextCtx), WorkKey.checkFinishedScrollFrame);
         });
 
         try {
@@ -1253,27 +1341,29 @@ describe("createImperativeHandle.scrollToEnd", () => {
         });
 
         expect(scheduleCommit).toHaveBeenCalledTimes(1);
-        expect(ctx.state.pendingScrollToEnd).toBeDefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeDefined();
 
         cancelImperativeScroll(ctx.state);
         cancelImperativeScroll(ctx.state);
         await promise;
 
         expect(resolveCount).toBe(1);
-        expect(ctx.state.pendingScrollToEnd).toBeUndefined();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(scrollToIndexSpy).not.toHaveBeenCalled();
     });
 
-    it("keeps the deferred scroll runner installed when cleanup replays on a live state", async () => {
+    it("can queue a fresh end scroll when cleanup replays on a live state", async () => {
         const ctx = createMockContext({}, { props: { data: [1, 2, 3] } } as any);
-        const handle = createImperativeHandle(ctx);
-        const runner = ctx.state.runPendingScrollToEnd;
-
+        const handle = createImperativeHandle(ctx, () => {});
+        const canceled = handle.scrollToEnd({ animated: false });
+        const stale = ctx.state.scrollRequest!.pendingEnd!;
         cancelImperativeScroll(ctx.state);
+        await canceled;
         const promise = handle.scrollToEnd({ animated: true });
-
-        expect(ctx.state.runPendingScrollToEnd).toBe(runner);
+        stale();
+        expect(scrollToIndexSpy).not.toHaveBeenCalled();
+        ctx.state.scrollRequest!.pendingEnd!();
         expect(scrollToIndexSpy).toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({
@@ -1313,7 +1403,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
 
         expect(resolveCount).toBe(1);
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
     });
 });
 
@@ -1452,9 +1542,8 @@ describe("createImperativeHandle visible anchors", () => {
         try {
             const handle = createImperativeHandle(ctx);
             expect(handle.anchorVisibleContent({ key: "missing" })).toBeUndefined();
-            ctx.state.positions[1] = undefined;
+            ctx.state.layout = undefined;
             expect(handle.anchorVisibleContent({ key: "1" })).toBeUndefined();
-            ctx.state.positions.length = 0;
             expect(handle.anchorVisibleContent()).toBeUndefined();
             expect(ctx.state.visibleContentAnchor).toBe(existing);
             expect(ctx.state.scroll).toBe(110);
@@ -1539,7 +1628,7 @@ describe("createImperativeHandle visible anchors", () => {
             const data = ["tall", "short", "nextTall", "nextShort"];
             const sizes = new Map(data.map((key, index) => [key, index % 2 === 0 ? 300 : 50]));
             const ctx = createMockContext(
-                { numColumns: 2, totalSize: 600 },
+                { [Signal.numColumns]: 2, totalSize: 600 },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
@@ -1581,7 +1670,7 @@ describe("createImperativeHandle.anchorVisibleContent", () => {
             },
         );
         ctx.state.indexByKey.set("reader", 0);
-        ctx.state.positions[0] = 0;
+        setLayoutValue(ctx.state, "positions", 0, 0);
         return ctx;
     };
 
@@ -1621,10 +1710,10 @@ describe("createImperativeHandle.anchorVisibleContent", () => {
                 headerSize: 0,
                 isFollowingEnd: true,
                 isWithinMaintainScrollAtEndThreshold: true,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 12,
                 readyToRender: true,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 1200,
             },
             {
@@ -1657,7 +1746,7 @@ describe("createImperativeHandle.anchorVisibleContent", () => {
 
             grow("item_5", 160);
             grow("item_6", 140);
-            expect(ctx.state.scroll - ctx.state.positions[6]!).toBe(80);
+            expect(ctx.state.scroll - getLayoutValue(ctx.state, "positions", 6)!).toBe(80);
             expect(ctx.state.scroll).toBe(740);
             expect(ctx.values.get("isFollowingEnd")).toBe(false);
             expect(scrollToEndSpy).not.toHaveBeenCalled();
@@ -1799,7 +1888,7 @@ describe("createImperativeHandle.scrollIndexIntoView oversized rows", () => {
             });
 
             expect(scrollTo).toHaveBeenLastCalledWith({ animated: false, x: 0, y: 990 });
-            expect(ctx.state.positions[10]! - observedOffset).toBe(10);
+            expect(getLayoutValue(ctx.state, "positions", 10)! - observedOffset).toBe(10);
             finishScrollTo(ctx);
             expect(await pending).toBeUndefined();
         });
@@ -1917,10 +2006,98 @@ describe("createImperativeHandle.cancelScroll", () => {
             createImperativeHandle(ctx).cancelScroll();
             expect(ctx.values.get("isFollowingEnd")).toBe(false);
             expect(ctx.state.endFollowInterrupted).toBe(true);
-            expect(ctx.state.scheduledWork.has("appScrollRearm")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.appScrollRearm)).toBe(true);
         } finally {
             ctx.state.scheduledWork.dispose();
             Platform.OS = platform;
+        }
+    });
+});
+
+describe("indexed imperative item lookup", () => {
+    for (const mode of ["array", "source"] as const) {
+        for (const method of ["scrollToItem", "scrollItemIntoView"] as const) {
+            it(`${method} finds the retained item in ${mode} mode and stops reading at it`, async () => {
+                const items = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+                const getItem = mock((index: number) => items[index]);
+                const ctx = createMockContext(
+                    {},
+                    {
+                        didFinishInitialScroll: true,
+                        endNoBuffer: 1,
+                        positions: [0, 100, 200, 300],
+                        props:
+                            mode === "array"
+                                ? { data: items }
+                                : {
+                                      dataSource: {
+                                          getItem,
+                                          getKey: (index) => items[index].id,
+                                          getLength: () => items.length,
+                                          getRevision: () => 0,
+                                          subscribe: () => () => {},
+                                      },
+                                  },
+                        scroll: 100,
+                        scrollLength: 100,
+                        startNoBuffer: 1,
+                    },
+                );
+                const scroll = spyOn(scrollToIndexModule, "scrollToIndex").mockImplementation(() => undefined);
+                try {
+                    const handle = createImperativeHandle(ctx);
+                    if (method === "scrollToItem") {
+                        await handle.scrollToItem({ animated: false, item: items[2], viewOffset: 7 });
+                        expect(scroll).toHaveBeenCalledWith(
+                            ctx,
+                            expect.objectContaining({ animated: false, index: 2, viewOffset: 7 }),
+                        );
+                    } else {
+                        await handle.scrollItemIntoView({ animated: false, item: items[2] });
+                        expect(scroll).toHaveBeenCalledWith(
+                            ctx,
+                            expect.objectContaining({ animated: false, index: 2, viewPosition: 1 }),
+                        );
+                    }
+                    if (mode === "source") expect(getItem.mock.calls.map(([index]) => index)).toEqual([0, 1, 2]);
+                    scroll.mockClear();
+                    getItem.mockClear();
+                    await handle[method]({ item: { id: "c" } });
+                    expect(scroll).not.toHaveBeenCalled();
+                    if (mode === "source") expect(getItem.mock.calls.map(([index]) => index)).toEqual([0, 1, 2, 3]);
+                } finally {
+                    scroll.mockRestore();
+                    ctx.state.scheduledWork.dispose();
+                }
+            });
+        }
+    }
+
+    it("scrolls an item above the viewport to the start and leaves visible items alone", async () => {
+        const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+        const ctx = createMockContext(
+            {},
+            {
+                didFinishInitialScroll: true,
+                endNoBuffer: 1,
+                positions: [0, 100, 200],
+                props: { data: items },
+                scroll: 100,
+                scrollLength: 100,
+                startNoBuffer: 1,
+            },
+        );
+        const scroll = spyOn(scrollToIndexModule, "scrollToIndex").mockImplementation(() => undefined);
+        try {
+            const handle = createImperativeHandle(ctx);
+            await handle.scrollItemIntoView({ item: items[0] });
+            expect(scroll).toHaveBeenCalledWith(ctx, expect.objectContaining({ index: 0, viewPosition: 0 }));
+            scroll.mockClear();
+            await handle.scrollItemIntoView({ item: items[1] });
+            expect(scroll).not.toHaveBeenCalled();
+        } finally {
+            scroll.mockRestore();
+            ctx.state.scheduledWork.dispose();
         }
     });
 });

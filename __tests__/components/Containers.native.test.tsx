@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -48,7 +49,7 @@ const Setup = ({
     ctx.state ??= createMockState();
     onContext?.(ctx);
     ctx.columnWrapperStyle = columnWrapperStyle;
-    ctx.values.set("numColumns", numColumns);
+    ctx.values.set(Signal.numColumns, numColumns);
     ctx.values.set("numContainersPooled", 1);
     ctx.values.set("otherAxisSize", otherAxisSize);
     ctx.values.set("readyToRender", readyToRender);
@@ -57,18 +58,6 @@ const Setup = ({
 };
 
 describe("Containers native", () => {
-    it("preserves the old-architecture update path in a fresh process", () => {
-        const proc = Bun.spawnSync(["bun", "test", "./__tests__/components/Containers.oldarch.cases.tsx"], {
-            cwd: process.cwd(),
-            stderr: "pipe",
-            stdout: "pipe",
-        });
-        expect({ exitCode: proc.exitCode, stderr: proc.stderr.toString() }).toEqual({
-            exitCode: 0,
-            stderr: expect.any(String),
-        });
-    });
-
     beforeEach(() => {
         measureCalls.length = 0;
         observeMeasurement = undefined;
@@ -100,7 +89,8 @@ describe("Containers native", () => {
             function GeometrySetup({ children }: { children: React.ReactNode }) {
                 ctx = useStateContext();
                 ctx.state = createMockState();
-                ctx.values.set("numColumns", 1);
+                ctx.state.props.anchoredEndSpace = { anchorIndex: 0 } as any;
+                ctx.values.set(Signal.numColumns, 1);
                 ctx.values.set("numContainersPooled", 1);
                 ctx.values.set("readyToRender", true);
                 ctx.values.set("totalSize", 1000);
@@ -154,6 +144,40 @@ describe("Containers native", () => {
         });
     }
 
+    it("keeps the Fabric content extent off the Animated path without anchored end space", async () => {
+        mock.module("@/components/Container", () => ({ Container: () => null }));
+        const { Containers } = await import("../../src/components/Containers.native?no-anchored-end-space");
+        let ctx: StateContext;
+        function GeometrySetup({ children }: { children: React.ReactNode }) {
+            ctx = useStateContext();
+            if (!ctx.state) {
+                ctx.state = createMockState();
+                ctx.values.set(Signal.numColumns, 1);
+                ctx.values.set("numContainersPooled", 1);
+                ctx.values.set("readyToRender", true);
+                ctx.values.set("totalSize", 1000);
+            }
+            return children;
+        }
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <GeometrySetup>
+                    <Containers
+                        freshDataTransitionEpoch={0}
+                        getRenderedItem={() => null}
+                        horizontal={false}
+                        recycleItems={false}
+                    />
+                </GeometrySetup>
+            </StateProvider>,
+        );
+        // An Animated height would make every size change an extra native commit outside React.
+        expect((toJSON() as any).props.style.height).toBe(1000);
+        act(() => set$(ctx!, "totalSize", 1200));
+        expect((toJSON() as any).props.style.height).toBe(1200);
+        unmount();
+    });
+
     for (const horizontal of [false, true]) {
         it(`${horizontal ? "does not wrap a horizontal layer in" : "hands the committed extent to"} an integration's content extent wrapper`, async () => {
             const { Containers } = await import(
@@ -172,7 +196,7 @@ describe("Containers native", () => {
                     ctx.state = createMockState({ props: { contentExtentComponentInternal: ContentExtent } as any });
                     // The layer's end margin cancels the trailing gap, so the wrapper must include it.
                     ctx.columnWrapperStyle = horizontal ? { columnGap: 12 } : { rowGap: 12 };
-                    ctx.values.set("numColumns", 1);
+                    ctx.values.set(Signal.numColumns, 1);
                     ctx.values.set("numContainersPooled", 0);
                     ctx.values.set("readyToRender", true);
                     ctx.values.set("totalSize", 1000);

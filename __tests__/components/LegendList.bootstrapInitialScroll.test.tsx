@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 import * as React from "react";
@@ -7,14 +8,16 @@ import { doMaintainScrollAtEnd } from "../../src/core/doMaintainScrollAtEnd";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
 import { resolveInitialScrollOffset } from "../../src/core/initialScroll";
 import type { ScrollAdjustHandler } from "../../src/core/ScrollAdjustHandler";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import * as requestModule from "../../src/core/scrollRequestTracker";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { updateScroll } from "../../src/core/updateScroll";
+import { getWindowSize } from "../../src/platform/getWindowSize.native";
 import { Platform } from "../../src/platform/Platform";
 import { peek$, type StateContext, set$ } from "../../src/state/state";
 import type { InternalState, LegendListInternalRef } from "../../src/types.internal";
 import { setDidLayout } from "../../src/utils/setDidLayout";
 import { skipLayoutInvariants } from "../helpers/layoutInvariantHarness";
+import { getLayoutOffsets, getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
 import { act, render } from "../helpers/testingLibrary";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
@@ -140,7 +143,7 @@ async function getContextFromRender() {
 }
 
 function getBootstrapSession(state: any) {
-    return state.initialScrollSession?.kind === "bootstrap" ? state.initialScrollSession.bootstrap : undefined;
+    return state.initialScroll?.bootstrap;
 }
 
 function findFirstStyleByType(node: any, type: string): Record<string, unknown> | undefined {
@@ -169,8 +172,15 @@ function seedMeasuredLayout(state: any, count: number, size: number | number[]) 
         const resolvedSize = Array.isArray(size) ? (size[i] ?? size.at(-1) ?? 0) : size;
         state.idCache[i] = id;
         state.indexByKey.set(id, i);
-        state.positions[i] =
-            i === 0 ? 0 : (state.positions[i - 1] ?? 0) + (Array.isArray(size) ? (size[i - 1] ?? resolvedSize) : size);
+        setLayoutValue(
+            state,
+            "positions",
+            i,
+            i === 0
+                ? 0
+                : (getLayoutValue(state, "positions", i - 1) ?? 0) +
+                      (Array.isArray(size) ? (size[i - 1] ?? resolvedSize) : size),
+        );
         state.sizes.set(id, resolvedSize);
         state.sizesKnown.set(id, resolvedSize);
     }
@@ -386,17 +396,17 @@ describe("LegendList bootstrap initial scroll", () => {
                     return scrollTo;
                 };
                 let rendered: ReturnType<typeof render> | undefined;
+                const request = spyOn(requestModule, "runScrollIfIdle");
                 try {
                     rendered = render(strictMode ? <React.StrictMode>{list}</React.StrictMode> : list);
                     const ctx = await getContextFromRender();
                     act(() => clock.advance(1600));
                     const scrollTo = queueFollow(ctx);
-                    const request = spyOn(getScrollRequestTracker(ctx), "runNowIfIdle");
                     expect(setups).toBe(strictMode ? 2 : 1);
                     if (active) {
                         act(() => clock.tick());
                         expect(ctx.state.scrollingTo).toBeDefined();
-                        expect(ctx.state.pendingScrollResolve).toBeDefined();
+                        expect(ctx.state.scrollRequest?.resolve).toBeDefined();
                         act(() => {
                             doMaintainScrollAtEnd(ctx);
                         });
@@ -420,7 +430,7 @@ describe("LegendList bootstrap initial scroll", () => {
                     expect(request.mock.calls.length).toBe(requestsBefore);
                     expect(scrollTo.mock.calls.length).toBe(scrollsBefore);
                     expect(ctx.state.scrollingTo).toBeUndefined();
-                    expect(ctx.state.pendingScrollResolve).toBeUndefined();
+                    expect(ctx.state.scrollRequest).toBeUndefined();
                     expect(ctx.state.maintainingScrollAtEnd).toBeUndefined();
                     expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
                     act(() => {
@@ -445,10 +455,11 @@ describe("LegendList bootstrap initial scroll", () => {
                         await act(async () => {
                             await Promise.resolve();
                         });
-                        expect(remounted.state.pendingScrollResolve).toBeUndefined();
+                        expect(remounted.state.scrollRequest).toBeUndefined();
                         expect(remounted.state.maintainingScrollAtEnd).toBeUndefined();
                     }
                 } finally {
+                    request.mockRestore();
                     rendered?.unmount();
                     clock.restore();
                 }
@@ -642,8 +653,8 @@ describe("LegendList bootstrap initial scroll", () => {
             let observedOffset = 1800;
             let maxOffset = 1800;
             const scrollOffsets: number[] = [];
-            let firstCorrection: InternalState["preservedEndAnchorCorrection"];
-            let correctionAfterReplay: InternalState["preservedEndAnchorCorrection"];
+            let firstCorrection: InternalState["initialScrollAnchor"];
+            let correctionAfterReplay: InternalState["initialScrollAnchor"];
             let targetAfterReplay: InternalState["initialScroll"];
 
             function Measurement() {
@@ -661,12 +672,12 @@ describe("LegendList bootstrap initial scroll", () => {
                         state.startBuffered = 1;
                         state.endBuffered = 19;
                         state.scrollingTo = undefined;
-                        state.initialScroll = { index: 19, viewPosition: 1 };
-                        state.initialScrollSession = { kind: "bootstrap", previousDataLength: data.length };
+                        state.initialScroll = undefined;
+                        state.initialScrollAnchor = { contentOffset: 1800, index: 19, kind: "index", viewPosition: 1 };
                         set$(ctx, "totalSize", 2000);
                     } else {
-                        correctionAfterReplay = state.preservedEndAnchorCorrection;
-                        targetAfterReplay = state.initialScroll;
+                        correctionAfterReplay = state.initialScrollAnchor;
+                        targetAfterReplay = state.initialScrollAnchor;
                     }
                     state.refScroller.current = {
                         getCurrentScrollOffset: () => observedOffset,
@@ -679,7 +690,7 @@ describe("LegendList bootstrap initial scroll", () => {
                         },
                     } as any;
                     updateItemSizesBatch(ctx, [{ itemKey: "item_19", size: { height: 200, width: 320 } }]);
-                    firstCorrection ??= state.preservedEndAnchorCorrection;
+                    firstCorrection ??= state.initialScrollAnchor;
                 }, []);
                 return null;
             }
@@ -702,21 +713,21 @@ describe("LegendList bootstrap initial scroll", () => {
             try {
                 rendered = render(strictMode ? <React.StrictMode>{list}</React.StrictMode> : list);
                 expect(firstCorrection).toBeDefined();
-                expect(ctx!.state.preservedEndAnchorCorrection).toBeDefined();
+                expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
                 if (strictMode) {
                     expect(setups).toBe(2);
-                    expect(correctionAfterReplay).toBe(firstCorrection);
+                    expect(correctionAfterReplay).toMatchObject({ index: 19, viewPosition: 1 });
                     expect(targetAfterReplay).toMatchObject({ index: 19, viewPosition: 1 });
-                    expect(ctx!.state.preservedEndAnchorCorrection).toBe(firstCorrection);
-                    maxOffset = resolveInitialScrollOffset(ctx!, ctx!.state.initialScroll!);
+                    expect(ctx!.state.initialScrollAnchor).toBe(correctionAfterReplay);
+                    maxOffset = resolveInitialScrollOffset(ctx!, ctx!.state.initialScrollAnchor!);
                     await Promise.resolve();
                     act(() => clock.advance(64));
                     expect(scrollOffsets.length).toBeGreaterThan(0);
                     expect(observedOffset).toBe(maxOffset);
-                    expect(ctx!.state.preservedEndAnchorCorrection).toBeUndefined();
+                    expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
                     // Start another clamped correction so final unmount also has pending work.
                     updateItemSizesBatch(ctx!, [{ itemKey: "item_19", size: { height: 400, width: 320 } }]);
-                    expect(ctx!.state.preservedEndAnchorCorrection).toBeDefined();
+                    expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
                 }
                 rendered.unmount();
                 expect(ctx!.state.isUnmounted).toBe(true);
@@ -727,7 +738,7 @@ describe("LegendList bootstrap initial scroll", () => {
                 act(() => clock.advance(1600));
                 expect(scheduleFrame.mock.calls.length).toBe(framesBefore);
                 expect(scrollOffsets).toHaveLength(callsBefore);
-                expect(ctx!.state.preservedEndAnchorCorrection).toBeUndefined();
+                expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
 
                 // An old-architecture measurement can arrive after cleanup has run.
                 updateItemSizesBatch(ctx!, [{ itemKey: "item_19", size: { height: 500, width: 320 } }]);
@@ -737,7 +748,7 @@ describe("LegendList bootstrap initial scroll", () => {
                 act(() => clock.advance(1600));
                 expect(scheduleFrame.mock.calls.length).toBe(framesAfterMeasurement);
                 expect(scrollOffsets).toHaveLength(callsBefore);
-                expect(ctx!.state.preservedEndAnchorCorrection).toBeUndefined();
+                expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
             } finally {
                 rendered?.unmount();
                 clock.restore();
@@ -780,10 +791,10 @@ describe("LegendList bootstrap initial scroll", () => {
                 void request().then((result) => results.push(result));
                 await flushAsync();
                 expect(results).toEqual([undefined]);
-                expect(state.pendingScrollResolve).toBeUndefined();
-                expect(state.pendingScrollToEnd).toBeUndefined();
+                expect(state.scrollRequest).toBeUndefined();
+                expect(state.scrollRequest?.pendingEnd).toBeUndefined();
                 expect(state.scrollingTo).toBeUndefined();
-                expect(state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+                expect(state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
             }
             expect(scrollToCalls).toHaveLength(0);
         });
@@ -807,30 +818,45 @@ describe("LegendList bootstrap initial scroll", () => {
         );
         const rendered = render(list(firstData, "first"));
         const ctx = await getContextFromRender();
-        seedMeasuredLayout(ctx.state, firstData.length, 100);
+        const seed = (data: typeof firstData, size: number) => {
+            const { state } = ctx;
+            const store = state.layout!;
+            data.forEach(({ id }, index) => {
+                state.idCache[index] = id;
+                state.indexByKey.set(id, index);
+                state.sizes.set(id, size);
+                state.sizesKnown.set(id, size);
+                store.setMeasuredSize(index, size);
+            });
+        };
+        seed(firstData, 100);
         ctx.state.totalSize = 500;
         ctx.values.set("totalSize", 500);
         rendered.rerender(list(secondData, "second"));
         await flushAsync();
-        seedMeasuredLayout(ctx.state, secondData.length, 50);
+        seed(secondData, 50);
         ctx.state.totalSize = 150;
         ctx.values.set("totalSize", 150);
-        ctx.state.initialScrollSession = undefined;
         ctx.state.initialScroll = undefined;
+        ctx.state.initialScrollAnchor = undefined;
         ctx.state.didFinishInitialScroll = true;
-        const tracker = trackAssignedStateValue(ctx.state, "initialScrollSession");
+        const bootstrap = await import("../../src/core/bootstrapInitialScroll");
+        const evaluate = bootstrap.evaluateBootstrapInitialScroll;
+        const seeds: number[] = [];
+        const observe = spyOn(bootstrap, "evaluateBootstrapInitialScroll").mockImplementation((context) => {
+            const offset = context.state.initialScroll?.bootstrap?.seedContentOffset;
+            if (offset !== undefined) seeds.push(offset);
+            evaluate(context);
+        });
 
         try {
             rendered.rerender(list(firstData, "first"));
             await flushAsync();
-            const firstBootstrap = tracker.assignedValues.find(
-                (session) => session?.kind === "bootstrap" && session.bootstrap,
-            );
-            expect(firstBootstrap?.kind === "bootstrap" && firstBootstrap.bootstrap?.seedContentOffset).toBe(300);
+            expect(seeds[0]).toBe(300);
             expect(ctx.state.sizesKnown.get("first-4")).toBe(100);
-            expect(ctx.state.positions).toEqual([0, 100, 200, 300, 400]);
+            expect(getLayoutOffsets(ctx.state)).toEqual([0, 100, 200, 300, 400]);
         } finally {
-            tracker.restore();
+            observe.mockRestore();
             rendered.unmount();
         }
     });
@@ -875,6 +901,80 @@ describe("LegendList bootstrap initial scroll", () => {
         });
     }
 
+    for (const horizontal of [false, true]) {
+        it(`rejects transient macOS bootstrap viewport measurements (horizontal=${horizontal})`, async () => {
+            Platform.OS = "macos";
+            const { LegendList } = await import("../../src/components/LegendList?macos-bootstrap-viewport");
+            const data = Array.from({ length: 100 }, (_, index) => ({ id: String(index) }));
+            const rendered = render(
+                <LegendList
+                    data={data}
+                    estimatedItemSize={50}
+                    estimatedListSize={{ height: 200, width: 200 }}
+                    horizontal={horizontal}
+                    initialScrollIndex={50}
+                    keyExtractor={(item: { id: string }) => item.id}
+                    renderItem={() => null}
+                />,
+            );
+            const state = await getStateFromRender();
+            const axis = horizontal ? "width" : "height";
+            const crossAxis = horizontal ? "height" : "width";
+            const sendLayout = async (layout: { height: number; width: number }) => {
+                await act(async () => {
+                    lastListProps.onLayout({ nativeEvent: { layout: { x: 0, y: 0, ...layout } } });
+                });
+            };
+            try {
+                await sendLayout({ height: 200, width: 200 });
+                const previousLayout = state.lastLayout;
+                const previousScroll = state.scroll;
+                for (const layout of [
+                    { height: 200, width: 200, [axis]: getWindowSize()[axis] + 10000 },
+                    { height: 200, width: 200, [crossAxis]: 0 },
+                ]) {
+                    await sendLayout(layout);
+                    expect(state.scrollLength).toBe(200);
+                    expect(state.otherAxisSize).toBe(200);
+                    expect(state.lastLayout).toBe(previousLayout);
+                    expect(state.scroll).toBe(previousScroll);
+                }
+                // A real resize must still update the viewport.
+                await sendLayout({ height: 200, width: 200, [axis]: 250 });
+                expect(state.scrollLength).toBe(250);
+            } finally {
+                rendered.unmount();
+            }
+        });
+    }
+
+    for (const platform of ["ios", "macos"] as const) {
+        it(`keeps ordinary layout handling outside macOS bootstrap (${platform})`, async () => {
+            Platform.OS = platform;
+            const { LegendList } = await import("../../src/components/LegendList?ordinary-viewport");
+            const rendered = render(
+                <LegendList
+                    data={Array.from({ length: 100 }, (_, index) => ({ id: String(index) }))}
+                    estimatedItemSize={50}
+                    estimatedListSize={{ height: 200, width: 200 }}
+                    initialScrollIndex={platform === "ios" ? 50 : undefined}
+                    keyExtractor={(item: { id: string }) => item.id}
+                    renderItem={() => null}
+                />,
+            );
+            try {
+                const state = await getStateFromRender();
+                const height = getWindowSize().height + 10000;
+                await act(async () => {
+                    lastListProps.onLayout({ nativeEvent: { layout: { height, width: 200, x: 0, y: 0 } } });
+                });
+                expect(state.scrollLength).toBe(height);
+            } finally {
+                rendered.unmount();
+            }
+        });
+    }
+
     it("short-circuits zero-valued targets without starting bootstrap", async () => {
         const data = [{ id: "item-0", label: "Item 0" }];
         const { LegendList } = await import("../../src/components/LegendList?bootstrap-zero");
@@ -893,7 +993,7 @@ describe("LegendList bootstrap initial scroll", () => {
         const state = await getStateFromRender();
 
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll).toBeUndefined();
+        expect(state.initialScroll ?? state.initialScrollAnchor).toBeUndefined();
         expect(getBootstrapSession(state)).toBeUndefined();
     });
 
@@ -1161,7 +1261,7 @@ describe("LegendList bootstrap initial scroll", () => {
         const emptyState = await getStateFromRender();
         const ctx = await getContextFromRender();
         expect(emptyState.didFinishInitialScroll).toBe(true);
-        expect(emptyState.initialScroll?.index).toBe(2);
+        expect((emptyState.initialScroll ?? emptyState.initialScrollAnchor)?.index).toBe(2);
         expect(getBootstrapSession(emptyState)).toBeUndefined();
         await act(async () => {
             setDidLayout(ctx);
@@ -1224,7 +1324,7 @@ describe("LegendList bootstrap initial scroll", () => {
         await act(async () => {
             setDidLayout(ctx);
         });
-        expect(ctx.state.initialScroll).toBeUndefined();
+        expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
         expect(ctx.state.didFinishInitialScroll).toBe(true);
 
         const nextData = Array.from({ length: 5 }, (_, index) => ({
@@ -1245,7 +1345,7 @@ describe("LegendList bootstrap initial scroll", () => {
         await flushAsync();
 
         const state = await getStateFromRender();
-        expect(state.initialScroll?.index).toBe(2);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.index).toBe(2);
         expect(state.didFinishInitialScroll).toBe(false);
         expect(getBootstrapSession(state)).toBeDefined();
     });
@@ -1264,7 +1364,7 @@ describe("LegendList bootstrap initial scroll", () => {
         );
 
         const ctx = await getContextFromRender();
-        expect(ctx.state.initialScroll?.index).toBe(1);
+        expect((ctx.state.initialScroll ?? ctx.state.initialScrollAnchor)?.index).toBe(1);
 
         const nextData = Array.from({ length: 5 }, (_, index) => ({
             id: `item-${index}`,
@@ -1284,7 +1384,7 @@ describe("LegendList bootstrap initial scroll", () => {
         await flushAsync();
 
         const state = await getStateFromRender();
-        expect(state.initialScroll?.index).toBe(4);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.index).toBe(4);
         expect(state.didFinishInitialScroll).toBe(false);
         expect(getBootstrapSession(state)).toBeDefined();
     });
@@ -1334,7 +1434,7 @@ describe("LegendList bootstrap initial scroll", () => {
         rendered.rerender(renderList(nextData, 3));
         await flushAsync();
 
-        expect(state.initialScroll?.index).toBe(3);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.index).toBe(3);
         expect(state.didFinishInitialScroll).toBe(false);
         expect(ctx.values.get("readyToRender")).toBe(false);
     });
@@ -1382,7 +1482,7 @@ describe("LegendList bootstrap initial scroll", () => {
         rendered.rerender(renderList(nextData, "dataset-2", 3));
         await flushAsync();
 
-        expect(state.initialScroll?.index).toBe(3);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.index).toBe(3);
         expect(state.didFinishInitialScroll).toBe(false);
         expect(ctx.values.get("readyToRender")).toBe(false);
     });
@@ -1452,7 +1552,8 @@ describe("LegendList bootstrap initial scroll", () => {
             lastListProps.onLayoutFooter?.({ height: 40, width: 320, x: 0, y: 0 });
         });
 
-        expect(state.initialScroll.viewOffset).toBe(-40);
+        expect(state.initialScroll.kind).toBe("end");
+        expect(getBootstrapSession(state).scroll).toBe(0);
         expect(getBootstrapSession(state)?.mountFrameCount).toBeGreaterThanOrEqual(3);
         expect(getBootstrapSession(state)?.passCount).toBe(0);
     });
@@ -1516,7 +1617,7 @@ describe("LegendList bootstrap initial scroll", () => {
         );
 
         const state = await getStateFromRender();
-        expect(state.initialScroll?.viewOffset).toBe(-10);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewOffset).toBe(-10);
         expect(getBootstrapSession(state)).toBeDefined();
 
         getBootstrapSession(state).mountFrameCount = 3;
@@ -1535,7 +1636,7 @@ describe("LegendList bootstrap initial scroll", () => {
 
         await flushAsync();
 
-        expect(state.initialScroll?.viewOffset).toBe(-40);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewOffset).toBe(-40);
         expect(getBootstrapSession(state)?.mountFrameCount).toBeGreaterThanOrEqual(3);
         expect(getBootstrapSession(state)).toBeDefined();
     });
@@ -1561,7 +1662,7 @@ describe("LegendList bootstrap initial scroll", () => {
         );
 
         const state = await getStateFromRender();
-        expect(state.initialScroll?.viewOffset).toBe(-10);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewOffset).toBe(-10);
         expect(getBootstrapSession(state)).toBeDefined();
 
         getBootstrapSession(state).mountFrameCount = 3;
@@ -1582,7 +1683,7 @@ describe("LegendList bootstrap initial scroll", () => {
 
         await flushAsync();
 
-        expect(state.initialScroll?.viewOffset).toBe(-40);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewOffset).toBe(-40);
         expect(getBootstrapSession(state)?.mountFrameCount).toBeGreaterThanOrEqual(3);
         expect(getBootstrapSession(state)).toBeDefined();
     });
@@ -1606,7 +1707,7 @@ describe("LegendList bootstrap initial scroll", () => {
         );
 
         const state = await getStateFromRender();
-        expect(state.initialScroll?.viewOffset).toBe(-5);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewOffset).toBe(-5);
 
         rendered.rerender(
             <LegendList
@@ -1622,7 +1723,7 @@ describe("LegendList bootstrap initial scroll", () => {
 
         await flushAsync();
 
-        expect(state.initialScroll?.viewOffset).toBe(-5);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewOffset).toBe(-5);
     });
 
     it("clears a finished bottom-aligned initialScrollIndex when data changes", async () => {
@@ -1660,7 +1761,7 @@ describe("LegendList bootstrap initial scroll", () => {
             });
         }
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll?.viewPosition).toBe(1);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewPosition).toBe(1);
         expect(getBootstrapSession(state)).toBeUndefined();
 
         rendered.rerender(
@@ -1677,7 +1778,7 @@ describe("LegendList bootstrap initial scroll", () => {
         await flushAsync();
 
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll).toBeUndefined();
+        expect(state.initialScroll ?? state.initialScrollAnchor).toBeUndefined();
         expect(getBootstrapSession(state)).toBeUndefined();
         expect(state.scrollingTo).toBeUndefined();
     });
@@ -1715,9 +1816,15 @@ describe("LegendList bootstrap initial scroll", () => {
             });
         }
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll?.index).toBe(4);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.index).toBe(4);
         expect(getBootstrapSession(state)).toBeUndefined();
 
+        const scrollTo = mock(() => {});
+        const observed = state.scrollPending;
+        state.refScroller.current = {
+            getCurrentScrollOffset: () => observed,
+            scrollTo,
+        } as any;
         const appendedData = [...data, { id: "item-5", label: "Item 5" }];
         rendered.rerender(
             <LegendList
@@ -1733,14 +1840,17 @@ describe("LegendList bootstrap initial scroll", () => {
         await flushAsync();
 
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll).toMatchObject({
+        expect(state.initialScroll ?? state.initialScrollAnchor).toMatchObject({
             index: 5,
             preserveForBottomPadding: true,
             viewPosition: 1,
         });
-        expect(getBootstrapSession(state)).toMatchObject({
-            scroll: 100,
+        expect(getBootstrapSession(state)).toBeUndefined();
+        expect(state.initialScroll).toBeUndefined();
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
         });
+        expect(scrollTo).toHaveBeenCalledWith({ animated: false, x: 0, y: observed + 50 });
     });
 
     it("does not retarget initialScrollAtEnd after the user scrolls near but away from the end", async () => {
@@ -1772,7 +1882,7 @@ describe("LegendList bootstrap initial scroll", () => {
         });
 
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll?.index).toBe(4);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.index).toBe(4);
         expect(getBootstrapSession(state)).toBeUndefined();
 
         await act(async () => {
@@ -1785,7 +1895,7 @@ describe("LegendList bootstrap initial scroll", () => {
 
         expect(ctx.values.get("isAtEnd")).toBe(false);
         expect(ctx.values.get("isWithinMaintainScrollAtEndThreshold")).toBe(true);
-        expect(state.initialScroll).toBeUndefined();
+        expect(state.initialScroll ?? state.initialScrollAnchor).toBeUndefined();
 
         const appendedData = [...data, { id: "item-5", label: "Item 5" }];
         rendered.rerender(
@@ -1801,11 +1911,11 @@ describe("LegendList bootstrap initial scroll", () => {
 
         await flushAsync();
 
-        expect(state.initialScroll).toBeUndefined();
+        expect(state.initialScroll ?? state.initialScrollAnchor).toBeUndefined();
         expect(getBootstrapSession(state)).toBeUndefined();
     });
 
-    it("resets render readiness when footer layout retargets a finished end alignment", async () => {
+    it("keeps render readiness when footer layout retargets a finished end alignment", async () => {
         const data = Array.from({ length: 6 }, (_, index) => ({
             id: `item-${index}`,
             label: `Item ${index}`,
@@ -1847,8 +1957,8 @@ describe("LegendList bootstrap initial scroll", () => {
             lastListProps.onLayoutFooter?.({ height: 40, width: 320, x: 0, y: 0 });
         });
 
-        expect(state.didFinishInitialScroll).toBe(false);
-        expect(ctx.values.get("readyToRender")).toBe(false);
+        expect(state.didFinishInitialScroll).toBe(true);
+        expect(ctx.values.get("readyToRender")).toBe(true);
 
         await act(async () => {
             state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
@@ -1901,7 +2011,7 @@ describe("LegendList bootstrap initial scroll", () => {
         }
 
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll?.viewPosition).toBe(1);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewPosition).toBe(1);
         const scrollToCalls = installRecordingScroller(state);
 
         await act(async () => {
@@ -1914,7 +2024,7 @@ describe("LegendList bootstrap initial scroll", () => {
         await flushAsync();
 
         expect(state.didFinishInitialScroll).toBe(true);
-        expect(state.initialScroll?.viewPosition).toBe(1);
+        expect((state.initialScroll ?? state.initialScrollAnchor)?.viewPosition).toBe(1);
         expect(getBootstrapSession(state)).toBeUndefined();
         expect(state.scrollingTo).toBeUndefined();
         expect(lastListProps.scrollAdjustHandler.requestedAdjusts).toEqual([]);
@@ -1928,7 +2038,8 @@ describe("LegendList bootstrap initial scroll", () => {
         let preservedTargetClearDelay: number | undefined;
         let queuedPreservedTargetClear: (() => void) | undefined;
         globalThis.setTimeout = ((callback: TimerHandler, delay?: number) => {
-            if (typeof delay === "number" && delay > 0) {
+            // Longer than the 100 ms draw distance prewarm.
+            if (typeof delay === "number" && delay > 100) {
                 preservedTargetClearDelay = delay;
                 queuedPreservedTargetClear = callback as () => void;
                 return 1 as any;
@@ -1972,7 +2083,7 @@ describe("LegendList bootstrap initial scroll", () => {
             }
 
             expect(state.didFinishInitialScroll).toBe(true);
-            expect(state.initialScroll?.viewPosition).toBe(1);
+            expect((state.initialScroll ?? state.initialScrollAnchor)?.viewPosition).toBe(1);
             expect(preservedTargetClearDelay).toBe(2000);
             expect(queuedPreservedTargetClear).toBeDefined();
             const scrollToCalls = installRecordingScroller(state);
@@ -1987,7 +2098,7 @@ describe("LegendList bootstrap initial scroll", () => {
             await flushAsync();
 
             expect(state.didFinishInitialScroll).toBe(true);
-            expect(state.initialScroll?.viewPosition).toBe(1);
+            expect((state.initialScroll ?? state.initialScrollAnchor)?.viewPosition).toBe(1);
             expect(getBootstrapSession(state)).toBeUndefined();
             expect(state.scrollingTo).toBeUndefined();
             expect(lastListProps.scrollAdjustHandler.requestedAdjusts).toEqual([]);
@@ -2046,7 +2157,7 @@ describe("LegendList bootstrap initial scroll", () => {
 
             expect(finishTracker.assignedValues).not.toContain(false);
             expect(state.didFinishInitialScroll).toBe(true);
-            expect(state.initialScroll?.viewPosition).toBe(1);
+            expect((state.initialScroll ?? state.initialScrollAnchor)?.viewPosition).toBe(1);
             expect(getBootstrapSession(state)).toBeUndefined();
             expect(state.scrollingTo).toBeUndefined();
             expect(lastListProps.scrollAdjustHandler.requestedAdjusts).toEqual([]);
