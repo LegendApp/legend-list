@@ -124,7 +124,7 @@ export interface StateContext {
     onStickyScroll?: (offset: number) => void;
     syncStickyOffset?: (offset: number) => void;
     values: Map<ListenerType, any>;
-    viewRefs: Map<number, React.RefObject<LooseView | null> & { triggerLayout: () => void }>;
+    viewRefs: Map<number, React.RefObject<LooseView | null> & { crossSize?: number; triggerLayout: () => void }>;
 }
 
 const ContextState = /* @__PURE__ */ React.createContext<StateContext | null>(null);

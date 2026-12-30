@@ -13,6 +13,7 @@ import { roundSize } from "@/utils/helpers";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
 
 interface ContainerMeasurementState {
+    crossSize?: number;
     pendingMeasure?: () => void;
     horizontal: boolean;
     itemKey: string;
@@ -81,7 +82,18 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
         // Confirm transient shrinks after the browser has settled. Use the
         // assigned item's size since the same element can serve another item.
         const previous = listState.sizesKnown.get(itemKey);
-        if (previous !== undefined && roundSize(rectangle[axis]) + 1 < previous && !isInMVCPActiveMode(listState)) {
+        // A shrink that arrives with a new cross-axis size is a reflow, such as text rewrapping
+        // in a wider row. It is the row's real size, and deferring it leaves the list one frame
+        // too long for as long as the resize continues.
+        const crossSize = roundSize(rectangle[state.horizontal ? "height" : "width"]);
+        const didCrossAxisResize = state.crossSize !== undefined && crossSize !== state.crossSize;
+        state.crossSize = crossSize;
+        if (
+            previous !== undefined &&
+            roundSize(rectangle[axis]) + 1 < previous &&
+            !didCrossAxisResize &&
+            !isInMVCPActiveMode(listState)
+        ) {
             const confirm = () => {
                 if (state.pendingMeasure !== confirm) return;
                 state.pendingMeasure = undefined;
