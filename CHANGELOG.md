@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Perf: Chats use nearby measured rows to estimate the opening layout, reducing the effect of a single unusually tall message.
+- Perf: The synchronous scroll adapter 0.2.4 paces precise macOS wheel input and recognizes a zero offset when opening at the last item. Rebuild the native app after updating the adapter.
 - Feat: On React Native, set `clipItemOverflow` to `true` or pass a per-item function to clip content to row bounds. Clipping is off by default.
 - Fix: Android lists retry the opening scroll when the first write is dropped, including horizontal RTL lists starting at index zero.
 - Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
