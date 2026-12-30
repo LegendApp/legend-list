@@ -336,3 +336,32 @@ test("a width that Android reports before it mounts keeps the page", () => {
     expect(view.logical).toBe(300 * 400);
     expect(view.scroll).toBe(300 * 400);
 });
+
+test("an animated follow waits for a width that Android reports before it mounts", () => {
+    const view = open(20, 50, { maintainScrollAtEnd: { animated: true } });
+    view.jump(14);
+    view.settle();
+    const mount = view.commit(range(26), 50, 300);
+    view.reportSize({ content: 26 * 50, host: 300 });
+    act(() => clock.advance(32));
+    mount();
+    view.reportScroll();
+    view.settle();
+    expect(view.logical).toBe(1000);
+    expect(view.scroll).toBe(1000);
+});
+
+test("a page survives a width that mounts long after Android reports it", () => {
+    const data = range(40);
+    const view = open(40, 300, { data });
+    view.jump(10);
+    view.settle();
+    const mount = view.commit(data, 400, 400);
+    view.reportSize({ content: 40 * 400, host: 400 });
+    act(() => clock.advance(1800));
+    mount();
+    view.reportScroll();
+    view.settle();
+    expect(view.logical).toBe(4000);
+    expect(view.scroll).toBe(4000);
+});

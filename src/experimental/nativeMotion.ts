@@ -195,7 +195,7 @@ export function nativeMotion<T>(
                 clearWrite(true);
                 if (controls.active || y !== v.scroll) return;
                 send(y);
-                if (holds++ < (resizing() ? 4 : 1)) hold(y);
+                if (holds++ < (resizing() || unconfirmed ? 4 : 1)) hold(y);
                 else unconfirmed = false;
             },
             holds ? 500 : 100,
@@ -498,11 +498,12 @@ export function nativeMotion<T>(
         v.intent = true;
         // An inverted host is already at the native offset of the new end until the new width mounts.
         trackWidth();
-        if (resizing()) {
+        if (resizing() || unconfirmed) {
             if (!waitingSince) waitingSince = timestamp();
             if (timestamp() - waitingSince < 450) return queueEnd(true);
         }
         waitingSince = 0;
+        unconfirmed = false;
         const goal = v.destination(endTarget);
         function done(y = goal) {
             const again = moved;
@@ -669,6 +670,8 @@ export function nativeMotion<T>(
                 const aligning = idle && landing && v.landing?.initial && v.atEnd;
                 if (aligning && atEnd && v.inputs?.ios && !horizontal && abs(content - v.frame.total) >= 1) return true;
             }
+            // No write is waiting here, so the first event with the new width is enough for a follow of the end.
+            if (unmountedOffset === undefined && abs(e.contentSize?.[axis] - v.frame.total) <= 1) unconfirmed = false;
             // Mounting a new width moves the host. Only a drag is the reader's scroll until the last write lands.
             if (v.keepsRight && unmountedOffset !== undefined) {
                 if (controls.active || (distance < 1 && !resizing())) unconfirmed = false;
