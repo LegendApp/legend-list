@@ -31,6 +31,13 @@ const { outputFiles } = await esbuild.build({
         window.render = (name) => {
             if (name === "content") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }} />);
             if (name === "children") root.render(<LegendList key={name} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }}>{rows(4, () => 40).map((item) => <Row item={item} key={item.id} />)}</LegendList>);
+            if (name === "wrap") {
+                const text = "words that wrap onto fewer lines in a wider list ".repeat(4);
+                // Resize without a render, as when the user drags a sidebar.
+                window.widen = (width) => { document.querySelector("#wrap").style.width = width + "px"; };
+                root.render(<div id="wrap" key={name} style={{ width: 200 }}><LegendList ref={ref} data={rows(60, () => 0)} estimatedItemSize={80} initialScrollAtEnd maintainScrollAtEnd
+                    keyExtractor={shared.keyExtractor} renderItem={({ item }) => <div data-row={item.id}>{text}</div>} style={{ height: 400 }} /></div>);
+            }
             if (name === "report" || name === "throws") {
                 window.calls = 0;
                 const Report = () => {
@@ -260,6 +267,26 @@ await check("a new row that starts on the first screen row never covers the next
         }),
     );
     assert.equal(result.overlap, 0);
+});
+await check("text rows that get shorter as the list gets wider keep the end in the same frame", async (page) => {
+    await page.evaluate(() => render("wrap"));
+    await settle(page);
+    const gap = await page.evaluate(async () => {
+        let worst = 0;
+        for (let frame = 1; frame <= 40; frame++) {
+            widen(200 + frame * 8);
+            // A message from an animation frame arrives after that frame has painted.
+            await new Promise((done) => requestAnimationFrame(() => {
+                const channel = new MessageChannel();
+                channel.port1.onmessage = done;
+                channel.port2.postMessage(0);
+            }));
+            const last = document.querySelector('[data-row="59"]').getBoundingClientRect().bottom;
+            worst = Math.max(worst, Math.abs(last - ref.current.getScrollableNode().getBoundingClientRect().bottom));
+        }
+        return worst;
+    });
+    assert.ok(gap <= 1, `${gap} px`);
 });
 await check("a header that grows moves the rows in the same frame", async (page) => {
     await page.evaluate(() => render("header"));
