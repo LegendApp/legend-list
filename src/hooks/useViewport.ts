@@ -327,6 +327,7 @@ export function useViewport<T>(
             insetTop: isNative && ios && !horizontal ? max(0, report?.top ?? native?.top ?? 0) : 0,
             inverted,
             minimum: finite(minSize) ? minSize : 0,
+            neverLift: report?.neverLift,
             outside: +outside && inset,
             restingInset: report?.resting,
             scrollInset: outside ? 0 : inset,

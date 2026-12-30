@@ -68,6 +68,7 @@ export interface ListInputs<T> extends LayoutProps<T> {
     scrollInset?: number;
     /** Set while scrollInset includes the keyboard: the parts that were there before it opened. */
     restingInset?: number;
+    neverLift?: boolean;
     /** The part of restingInset that adds to the anchored end space instead of sharing it. */
     fixedInset?: number;
     minimum?: number;
@@ -356,7 +357,7 @@ export class Viewport<T> {
         // Native drops part of that scroll if the list resizes meanwhile. Then the padding places the rows
         // until the keyboard closes.
         if (restingInset === undefined) this.liftHeight = undefined;
-        else if (this.liftHeight === undefined) this.liftHeight = this.height;
+        else if (this.inputs.neverLift || this.liftHeight === undefined) this.liftHeight = this.height;
         else if (this.liftHeight !== this.height) this.liftHeight = -1;
         const lifted =
             this.liftHeight === this.height ? max(0, this.trailing - fixedInset - max(this.space, restingInset!)) : 0;
@@ -957,6 +958,8 @@ export class Viewport<T> {
             if (priorHeader === inputs.header || keepSize(inputs.maintainVisibleContentPosition))
                 offset += this.leading - priorLeading;
         }
+        // An opening end target must not scroll into keyboard space when lifting is disabled.
+        if (inputs.neverLift && this.landing?.initial && "end" in this.landing.target) this.landing = undefined;
         if (layout && this.landing && !(isNative && this.landing.initial && this.pin?.owns)) {
             if (timestamp() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;

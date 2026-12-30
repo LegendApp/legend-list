@@ -27,6 +27,7 @@ export type TypedMemo = <T extends React.ComponentType<any>>(
 export interface ReportedInset extends Partial<Insets> {
     /** While the keyboard is open, the inset from before it opened, without the fixed part. */
     resting?: number;
+    neverLift?: boolean;
     /** The static content inset. */
     fixed?: number;
 }

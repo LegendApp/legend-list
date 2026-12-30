@@ -19,9 +19,15 @@ const COMPOSER = 90;
 const KEYBOARD = 300;
 
 let surface!: ScrollViewProps & { onContentInsetChange(insets: Insets): void };
+const writes: number[] = [];
+let startKeyboard: (event: { height: number }) => void;
 const Surface = React.forwardRef(function KeyboardSurface(props: typeof surface, ref) {
     surface = props;
-    React.useImperativeHandle(ref, () => ({ scrollTo() {} }));
+    React.useImperativeHandle(ref, () => ({
+        scrollTo({ y }: { y: number }) {
+            writes.push(y);
+        },
+    }));
     return <View>{props.children}</View>;
 });
 const composer = { value: COMPOSER };
@@ -29,7 +35,9 @@ const composer = { value: COMPOSER };
 mock.module("react-native-keyboard-controller", () => ({
     KeyboardChatScrollView: Surface,
     KeyboardController: { dismiss: () => Promise.resolve(), state: () => ({ height: 0 }) },
-    useKeyboardHandler: () => {},
+    useKeyboardHandler: ({ onStart }: { onStart: typeof startKeyboard }) => {
+        startKeyboard = onStart;
+    },
 }));
 mock.module("@legendapp/list/reanimated", () => ({ AnimatedLegendList: LegendList }));
 
@@ -114,6 +122,23 @@ function openChat(os: typeof Platform.OS, rows: number, props: Partial<KeyboardP
 }
 
 for (const os of ["ios", "android"] as const) {
+    test(`${os} never lifts short rows on resize or during initial end placement`, () => {
+        const { inset, layout, resize, ref } = openChat(os, 2, {
+            keyboardLiftBehavior: "never",
+            maintainScrollAtEnd: false,
+        });
+        inset(COMPOSER);
+        act(() => clock.advance(100));
+        writes.length = 0;
+        startKeyboard({ height: KEYBOARD });
+        inset(COMPOSER + KEYBOARD);
+        act(() => clock.advance(100));
+        expect(writes.filter((y) => y > 0)).toEqual([]);
+        expect(ref.current!.getState().scroll).toBe(0);
+        resize(VIEWPORT + 80);
+        expect(layout().last).toBe(VIEWPORT + 80 - COMPOSER - ROW);
+    });
+
     test(`${os} keeps short content in place while the keyboard scrolls it`, () => {
         const { inset, layout } = openChat(os, 2);
         inset(COMPOSER);

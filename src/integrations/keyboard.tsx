@@ -168,10 +168,10 @@ type KeyboardChatScrollViewContentInsets = Parameters<
     NonNullable<KeyboardChatScrollViewProps["onContentInsetChange"]>
 >[0];
 
-type ReportedInset = KeyboardChatScrollViewContentInsets & { fixed?: number; resting?: number };
+type ReportedInset = KeyboardChatScrollViewContentInsets & { fixed?: number; resting?: number; neverLift?: boolean };
 
 function closedInset(insets: ReportedInset | undefined, bottom: number) {
-    return { ...insets, bottom, fixed: undefined, resting: undefined };
+    return { ...insets, bottom, fixed: undefined, neverLift: undefined, resting: undefined };
 }
 
 type KeyboardViewabilityListRef = LegendListRef & {
@@ -472,7 +472,10 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 // content a second time. Native rounds the inset to a pixel.
                 const lifted = (insets.bottom ?? 0) > closed + 1;
                 if (!lifted || restingInset.current === undefined) restingInset.current = closed - staticBottomInset;
-                if (lifted) insets = { ...insets, fixed: staticBottomInset, resting: restingInset.current };
+                if (lifted) {
+                    insets = { ...insets, fixed: staticBottomInset, resting: restingInset.current };
+                    if (keyboardLiftBehavior === "never") insets.neverLift = true;
+                }
             }
             reportedInsets.current = insets;
             const list = refLegendList.current;
