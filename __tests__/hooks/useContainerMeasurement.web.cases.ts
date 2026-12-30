@@ -281,6 +281,33 @@ describe("useContainerMeasurement web", () => {
         calculateSpy.mockRestore();
     });
 
+    it("applies the first shrink after mount when the layout pass read another width", async () => {
+        const { measureContainersInLayoutEffect } = await import(
+            "../../src/core/measureContainersInLayoutEffect.ts?web-first-shrink"
+        );
+        const raf = mock((_callback: FrameRequestCallback) => 1);
+        globalThis.requestAnimationFrame = raf;
+        const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
+        const ctx = createContext();
+        const element = {
+            getBoundingClientRect: () => ({ height: 200, width: 400 }),
+            offsetHeight: 200,
+            offsetWidth: 400,
+        };
+        const row = { current: element, horizontal: false, itemKey: "item_0", triggerLayout: () => {} } as any;
+        ctx.state.props.keyExtractor = (item: any) => item.id;
+        ctx.viewRefs.set(0, row);
+        measureContainersInLayoutEffect(ctx);
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(200);
+
+        const rectangle = { height: 150, width: 500, x: 0, y: 0 };
+        batchItemSizeUpdates(() => processContainerLayout({ containerId: 0, ctx, rectangle, ref: row, state: row }));
+
+        expect(raf).not.toHaveBeenCalled();
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(150);
+        calculateSpy.mockRestore();
+    });
+
     it("applies MVCP-active shrinks immediately in the observer batch", () => {
         const raf = mock((_callback: FrameRequestCallback) => 1);
         globalThis.requestAnimationFrame = raf;
