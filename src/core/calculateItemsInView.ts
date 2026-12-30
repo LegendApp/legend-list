@@ -2,7 +2,7 @@ import { ENABLE_DEBUG_VIEW, POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
-import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { getItemSpaceOffset, getViewportStartOffset } from "@/core/getStartOffsetAdjustment";
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
 import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
@@ -420,7 +420,7 @@ export function calculateItemsInView(
         const includeContentContainerMinSize = Platform.OS === "web" || !isHorizontalRTL(state);
         let totalSize = getContentSize(ctx, includeContentContainerMinSize);
         let changedContainerIds: Set<number> | undefined;
-        const topPad = getStartOffsetAdjustment(ctx);
+        const topPad = getViewportStartOffset(ctx);
         const numColumns = peek$(ctx, "numColumns");
         const speed = params.scrollVelocity ?? getScrollVelocity(state);
 

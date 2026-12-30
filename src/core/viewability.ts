@@ -1,4 +1,4 @@
-import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { getViewportStartOffset } from "@/core/getStartOffsetAdjustment";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
 import type { StateContext } from "@/state/state";
 import type {
@@ -325,7 +325,7 @@ function computeViewability(
     // Only an integration's explicitly reported occlusion clips viewability.
     scrollSize = Math.max(0, scrollSize - (state.viewabilityInsetEnd ?? 0));
     const { sizes, scroll: scrollState } = state;
-    const topPad = getStartOffsetAdjustment(ctx);
+    const topPad = getViewportStartOffset(ctx);
     const { itemVisiblePercentThreshold, viewAreaCoveragePercentThreshold } = viewabilityConfig;
     const viewAreaMode = viewAreaCoveragePercentThreshold != null;
     const viewablePercentThreshold = viewAreaMode ? viewAreaCoveragePercentThreshold : itemVisiblePercentThreshold;

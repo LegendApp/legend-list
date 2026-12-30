@@ -6,7 +6,7 @@ import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { supersedeInitialScroll } from "@/core/finishInitialScroll";
 import { armAppScrollRearm, interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
-import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { getStartOffsetAdjustment, getViewportStartOffset } from "@/core/getStartOffsetAdjustment";
 import { retargetActiveInitialScrollAtEnd } from "@/core/initialScrollLifecycle";
 import { clearItemSizeEstimates } from "@/core/itemSizeCache";
 import { getObservedScrollOffset } from "@/core/observedScroll";
@@ -215,7 +215,7 @@ export function createImperativeHandle(
             !state.scrollingTo &&
             !scrollRequestTracker.isWaitingToRun()
         ) {
-            const viewportStart = state.scroll - getStartOffsetAdjustment(ctx);
+            const viewportStart = state.scroll - getViewportStartOffset(ctx);
             const index = findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength);
             if (index !== undefined) {
                 state.visibleContentAnchor = {
@@ -270,7 +270,7 @@ export function createImperativeHandle(
             )
                 return undefined;
             const observed = getObservedScrollOffset(ctx);
-            const viewportStart = observed - getStartOffsetAdjustment(ctx);
+            const viewportStart = observed - getViewportStartOffset(ctx);
             const index =
                 key === undefined
                     ? findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength)
