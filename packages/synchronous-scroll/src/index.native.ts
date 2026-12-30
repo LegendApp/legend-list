@@ -44,7 +44,7 @@ export const synchronousScroll: SynchronousScrollAdapter = {
             typeof target === "object" &&
             target?.index === count - 1 &&
             target.viewPosition === 1 &&
-            target.viewOffset == null &&
+            !target.viewOffset &&
             !target.viewPositionFallback;
         // Leave custom spacing and edge styles to the measured host.
         const seed = !!(

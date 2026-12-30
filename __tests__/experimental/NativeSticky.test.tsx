@@ -44,7 +44,10 @@ afterAll(() => {
 
 type Driver = Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
 
-function mountList(props: Partial<React.ComponentProps<typeof LegendList>> = {}) {
+type ListProps = Partial<React.ComponentProps<typeof LegendList>>;
+
+// Effects of `After` run once the list has committed, like those of its parent.
+function mountList(props: ListProps = {}, After?: React.ComponentType<ListProps>) {
     const clock = installFakeClock();
     const api = Animated as typeof Animated & {
         attachNativeEvent: (
@@ -69,16 +72,19 @@ function mountList(props: Partial<React.ComponentProps<typeof LegendList>> = {})
     });
     let tree!: ReactTestRenderer;
     const app = (extra: typeof props) => (
-        <LegendList
-            data={Array.from({ length: 50 }, (_, i) => i)}
-            estimatedItemSize={50}
-            keyExtractor={String}
-            recycleItems
-            renderItem={() => null}
-            renderScrollComponent={(p) => <Host {...p} />}
-            stickyHeaderIndices={[0, 4, 8]}
-            {...extra}
-        />
+        <>
+            <LegendList
+                data={Array.from({ length: 50 }, (_, i) => i)}
+                estimatedItemSize={50}
+                keyExtractor={String}
+                recycleItems
+                renderItem={() => null}
+                renderScrollComponent={(p) => <Host {...p} />}
+                stickyHeaderIndices={[0, 4, 8]}
+                {...extra}
+            />
+            {After && <After {...extra} />}
+        </>
     );
     act(() => {
         tree = TestRenderer.create(app(props));
@@ -122,6 +128,22 @@ function mountList(props: Partial<React.ComponentProps<typeof LegendList>> = {})
 const sync = (adapter: Partial<SynchronousScrollAdapter> = {}): SynchronousScrollAdapter => ({
     getController: () => () => null,
     ...adapter,
+});
+
+test("keeps sticky header overflow visible with item clipping enabled", () => {
+    const Header = () => null;
+    const list = mountList({ clipItemOverflow: true, synchronous: sync({ getStickyHeader: () => Header }) });
+    try {
+        const headers = list.tree.root.findAllByType(Header);
+        expect(headers.length).toBeGreaterThan(0);
+        for (const header of headers) expect(header.props.style.overflow).toBeUndefined();
+        const row = list.tree.root.find(
+            (node) => node.type === View && node.props.nativeID === "legend-list-sync-row:1",
+        );
+        expect(row.props.style.overflow).toBe("hidden");
+    } finally {
+        list.unmount();
+    }
 });
 
 test("only resolves the adapter's native header for an active controller with sticky rows", () => {
@@ -417,6 +439,46 @@ test.each([0, 120])("a jump to offset %i cannot inherit a recycled header's tran
         expect(firstDraw).toBe(Math.max(50, offset));
         expect(drawn(list, 1, 0)).toBe(50);
         expect(drawn(list, 1, 120)).toBe(120);
+    } finally {
+        list.unmount();
+    }
+});
+
+test("a jump made in the commit that resizes the rows draws the pinned header with its new curve", () => {
+    const ref = React.createRef<LegendListRef>();
+    function Jump({ getFixedItemSize }: ListProps) {
+        const resized = React.useRef(false);
+        React.useLayoutEffect(() => {
+            if (resized.current) void ref.current!.scrollToIndex({ animated: false, index: 6 });
+            resized.current = true;
+        }, [getFixedItemSize]);
+        return null;
+    }
+    const list = mountList({ getFixedItemSize: () => 50, ref, synchronous: sync() }, Jump);
+    try {
+        list.run("onScroll", 320);
+        act(() => list.clock.advance(200));
+        // iOS connects a new curve without evaluating it. It keeps the old transform until the next native value.
+        const values: [value: number, top: number][] = [];
+        const offset = list.offset();
+        offset.__onAnimatedValueUpdateReceived = () => {};
+        const write = spyOn(offset, "setValue");
+        write.mockImplementation((value) => values.push([value, list.header(4).props.style[0].top]) as never);
+        list.rerender({ getFixedItemSize: () => 30 });
+        expect(list.writes.at(-1)).toBe(180);
+        // The scroll event can run before the curve is connected, so the destination is applied after the commit.
+        expect(values.splice(0).at(-1)).toEqual([180, 120]);
+        expect(drawn(list, 4, 180)).toBe(180);
+
+        // Native can stop short of the destination. Its last report wins once scrolling settles.
+        list.run("onScroll", 170);
+        act(() => list.clock.advance(200));
+        expect(values.splice(0)).toEqual([[170, 120]]);
+        // An ordinary scroll afterwards leaves the native value alone.
+        list.run("onScroll", 175);
+        act(() => list.clock.advance(200));
+        expect(values).toEqual([]);
+        write.mockRestore();
     } finally {
         list.unmount();
     }

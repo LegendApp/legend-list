@@ -205,6 +205,8 @@ While the scroll offset stays unchanged, row measurements, loading footers and o
 
 `scrollToEnd()` lands at `-T` when the content plus both insets fits within the viewport. Start thresholds and `distanceFromStart` measure from this resting start.
 
+React Native does not report an inset that UIKit adds itself, such as with `contentInsetAdjustmentBehavior="automatic"` under a translucent bar. If `renderScrollComponent` uses one, also set `scrollToOverflowEnabled` on that iOS `ScrollView` and pass the bar height yourself: `scrollToOffset({ offset: -barHeight })` or `scrollToIndex({ index: 0, viewOffset: barHeight })`. Without `scrollToOverflowEnabled`, both stop at `0`, like `ScrollView.scrollTo`.
+
 ### Sharing a scrollbar on the web
 
 React DOM lists can use an ancestor element's scrollbar with `scrollElement`:
