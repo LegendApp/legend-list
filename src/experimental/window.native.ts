@@ -1,3 +1,6 @@
+import type * as React from "react";
+import type { View as ReactNativeView } from "react-native";
+
 import type { DataSourceMutationBatch } from "@/types.base";
 import type { Controls } from "./Controls";
 import { timestamp } from "./clock";
@@ -16,14 +19,39 @@ export function markerTranslation(shift: number, scale: number, fabricIOS: boole
     return (Math.round((shift * scale) / step) * step) / scale;
 }
 
+type NativeView = React.ComponentRef<typeof ReactNativeView>;
+type Measurable = Partial<Pick<NativeView, "measure" | "measureLayout">> | null | undefined;
+type ReadSize = (width: number, height: number) => void;
+
+// `measure` includes the scale of every ancestor. `measureLayout` ignores it, but cannot tell that the node is hidden.
+export function measureSize(node: Measurable, read: ReadSize) {
+    node?.measure?.((_x, _y, width, height) => {
+        if (width || height)
+            node.measureLayout?.(node as NativeView, (_left, _top, layoutWidth, layoutHeight) => {
+                width = layoutWidth;
+                height = layoutHeight;
+            });
+        read(width, height);
+    });
+}
+
+// Fabric can supply the size at commit. Later changes belong to onLayout.
+export function measureNow(node: Measurable, read: ReadSize) {
+    let synchronous = true;
+    measureSize(node, (width, height) => {
+        if (synchronous) read(width, height);
+    });
+    synchronous = false;
+}
+
 export function nativeOffset<T>(controls: Controls<T>, value: number, width = controls.view.frame.total) {
     if (!controls.view.inputs?.inverted) return value;
     return controls.reversed ? -value : max(0, width - controls.view.height - value);
 }
 
-export function scrollTo<T>(controls: Controls<T>, offset: number, animated = false) {
+export function scrollTo<T>(controls: Controls<T>, offset: number, animated = false, width?: number) {
     controls.host?.current?.scrollTo({
-        [controls.props.horizontal ? "x" : "y"]: nativeOffset(controls, offset),
+        [controls.props.horizontal ? "x" : "y"]: nativeOffset(controls, offset, width),
         animated,
     });
 }

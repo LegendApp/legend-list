@@ -85,7 +85,7 @@ export class Geometry<T> {
     length: number;
 
     // Only mixed layouts need to remember which callbacks declined a fixed size.
-    private variable?: Set<number>;
+    variable?: Set<number>;
 
     private prefix = 0;
     revision = 0;

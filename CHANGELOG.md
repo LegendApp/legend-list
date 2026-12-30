@@ -9,6 +9,7 @@
 - Fix: Server-rendered lists with `useWindowScroll` hydrate without a style mismatch, and horizontal ones scroll with the window.
 - Fix: A row cut off by more than 10px at the top edge changes size without moving the rows below it, as in v3. #683
 - Fix: Native lists measure rows, headers and footers at their layout size when a parent is scaled, for example during a modal or screen transition, instead of leaving gaps or overlaps. #694
+- Fix: On Android, a horizontal list with `rtl` and `getFixedItemSize` keeps its item on screen when its width changes, for example on a foldable or in split view, instead of flashing blank or a neighboring item. In a right-to-left app it no longer ends up on another item after a resize or when items are appended. #682
 - Perf: Chats use nearby measured rows to estimate the opening layout, reducing the effect of a single unusually tall message.
 - Perf: The synchronous scroll adapter 0.2.4 paces precise macOS wheel input and recognizes a zero offset when opening at the last item. Rebuild the native app after updating the adapter.
 - Feat: On React Native, set `clipItemOverflow` to `true` or pass a per-item function to clip content to row bounds. Clipping is off by default.

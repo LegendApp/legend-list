@@ -3,11 +3,11 @@ import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import type { Controls } from "./Controls";
 import { cancelFrame, timestamp } from "./clock";
 import { getOptions } from "./getOptions";
-import { abs, max, min } from "./math";
+import { abs, finite, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
 import { endTarget, type IndexTarget, type Target } from "./Viewport";
 import { sameValues } from "./validation";
-import { endHeld, previousJump, scrollTo } from "./window.native";
+import { endHeld, measureNow, previousJump, scrollTo } from "./window.native";
 
 type Write<T> = (offset: number, owner: Controls<T>) => void;
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
@@ -164,6 +164,43 @@ export function nativeMotion<T>(
         retry = unmountedOffset = undefined;
         v.endWrite = false;
     }
+    // Android runs a command before it mounts the width from the same commit. If the host then keeps its distance from
+    // the right edge, a command needs the width of the commit before. Later resizes can mount before native reports any.
+    let width = NaN;
+    let previousWidth = NaN;
+    // Sizes are reported at commit. Only a scroll event with the new width shows that Android has mounted it.
+    let unconfirmed = false;
+    let holds = 0;
+    function trackWidth() {
+        const { total } = v.frame;
+        if (abs(total - width) <= 1) return;
+        holds = 0;
+        previousWidth = finite(extent) ? width : total;
+        unconfirmed = !!v.keepsRight && finite(extent);
+        width = total;
+    }
+    const resizing = () =>
+        v.keepsRight &&
+        !controls.reversed &&
+        finite(extent) &&
+        max(abs(previousWidth - width), abs(extent - v.frame.total)) > 1;
+    // Write again after the last width mounts.
+    function hold(y: number) {
+        unmountedOffset = y;
+        clearTimeout(writeTimer);
+        writeTimer = setTimeout(
+            () => {
+                // Native has mounted the last width by now, or skipped a resize that was undone and has no report.
+                previousWidth = width;
+                clearWrite(true);
+                if (controls.active || y !== v.scroll) return;
+                send(y);
+                if (holds++ < (resizing() ? 4 : 1)) hold(y);
+                else unconfirmed = false;
+            },
+            holds ? 500 : 100,
+        );
+    }
     function send(y: number) {
         if (v.jump?.waiting) {
             v.jump.waiting = false;
@@ -173,7 +210,18 @@ export function nativeMotion<T>(
             ReactNative.Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
         sent = y;
         expectOffset(controls, y, projected ? send : undefined);
-        scrollTo(controls, y);
+        let size: number | undefined;
+        // This offset depends on the size of the host, which can change in the same commit as its rows.
+        if (v.inputs.inverted && !controls.reversed) {
+            trackWidth();
+            let host = v.height;
+            measureNow(controls.ref.getAnimatableRef(), (measured) => {
+                host = measured || host;
+            });
+            size = (resizing() ? previousWidth : v.frame.total) - host + v.height;
+            if ((resizing() || unconfirmed) && holds < 4) hold(y);
+        }
+        scrollTo(controls, y, false, size);
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
@@ -226,6 +274,8 @@ export function nativeMotion<T>(
     function afterLayout(y: number, mode?: "sent" | "shrink") {
         unmountedOffset = y;
         retry = requestAnimationFrame(() => {
+            // Another callback in this frame can replace the write.
+            if (retry === undefined) return;
             retry = undefined;
             if (v.endWrite && v.atEnd) y = v.scroll;
             if (mode !== "shrink" && !fits(y)) return;
@@ -236,7 +286,9 @@ export function nativeMotion<T>(
     }
     function write(y: number) {
         moved = true;
-        if (v.jump?.waiting && unmountedOffset === y) return;
+        const { total } = v.frame;
+        // The command for this width has already run.
+        if (unmountedOffset === y && (v.jump?.waiting || (resizing() && abs(total - width) <= 1))) return;
         clearWrite();
         if (v.fling) return;
         if (retriedEnd !== y) retriedEnd = undefined;
@@ -247,6 +299,7 @@ export function nativeMotion<T>(
         if (android) lowest = min(lowest, v.frame.total);
         if (!fits(y)) {
             unmountedOffset = y;
+            trackWidth();
             v.endWrite = !!(v.inputs.maintainScrollAtEnd && v.intent);
             writeTimer = setTimeout(() => {
                 clearWrite();
@@ -266,6 +319,7 @@ export function nativeMotion<T>(
     }
     function mountedSize(size: number) {
         extent = v.nativeSize = size;
+        if (abs(size - v.frame.total) <= 1) width = previousWidth = v.frame.total;
         lowest = v.frame.total;
         if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) afterLayout(unmountedOffset);
     }
@@ -437,10 +491,18 @@ export function nativeMotion<T>(
         scrollTo(controls, to, true);
         wait(idle);
     }
+    let waitingSince = 0;
     // Follow the end without a tracked jump, so scroll callbacks keep running. The end can move before it lands.
     function follow() {
         if (v.glide) return;
         v.intent = true;
+        // An inverted host is already at the native offset of the new end until the new width mounts.
+        trackWidth();
+        if (resizing()) {
+            if (!waitingSince) waitingSince = timestamp();
+            if (timestamp() - waitingSince < 450) return queueEnd(true);
+        }
+        waitingSince = 0;
         const goal = v.destination(endTarget);
         function done(y = goal) {
             const again = moved;
@@ -507,7 +569,9 @@ export function nativeMotion<T>(
         cancel() {
             retriedEnd = undefined;
             v.glide = undefined;
-            clearWrite();
+            // A jump can finish before native reports the width that its last write waits for.
+            if (v.keepsRight && unmountedOffset === v.scroll) v.confirmingEnd = undefined;
+            else clearWrite();
             reveal?.();
         },
         commit() {
@@ -604,6 +668,17 @@ export function nativeMotion<T>(
                 }
                 const aligning = idle && landing && v.landing?.initial && v.atEnd;
                 if (aligning && atEnd && v.inputs?.ios && !horizontal && abs(content - v.frame.total) >= 1) return true;
+            }
+            // Mounting a new width moves the host. Only a drag is the reader's scroll until the last write lands.
+            if (v.keepsRight && unmountedOffset !== undefined) {
+                if (controls.active || (distance < 1 && !resizing())) unconfirmed = false;
+                if (distance >= 1) {
+                    if (!controls.active) {
+                        if (retry === undefined && !resizing()) afterLayout(unmountedOffset);
+                        return true;
+                    }
+                    clearWrite(true);
+                }
             }
             if (v.jump?.waiting) return true;
             // A receipt for the write before the waiting one must not replace its destination. Neither must Android

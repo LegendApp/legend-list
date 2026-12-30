@@ -268,6 +268,7 @@ export class Viewport<T> {
     elements = new Map<number, unknown>();
     activeStickyIndex = -1;
     headers?: StickyHeaders;
+    keepsRight?: boolean;
     nativeSticky?: boolean;
     startBuffered = 0;
     endBuffered = -1;

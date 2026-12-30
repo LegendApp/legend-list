@@ -19,7 +19,7 @@ import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeS
 import { Position, type PositionComponent } from "./Position.native";
 import { cloneElement, memo, useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from "./reactHooks";
 import { Commit, Line, Pool, type Signal, useListener } from "./slots";
-import { markerTranslation, nativeOffset, scrollTo } from "./window.native";
+import { markerTranslation, measureNow, measureSize, nativeOffset, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -58,30 +58,6 @@ type Mutable<T> = { -readonly [P in keyof T]: T[P] };
 
 function topPadding(style?: ViewStyle | null) {
     return Number(style?.paddingTop ?? style?.paddingVertical ?? style?.padding) || 0;
-}
-
-type Measurable = Partial<Pick<NativeView, "measure" | "measureLayout">> | null | undefined;
-type ReadSize = (width: number, height: number) => void;
-
-// `measure` includes the scale of every ancestor. `measureLayout` ignores it, but cannot tell that the node is hidden.
-function measureSize(node: Measurable, read: ReadSize) {
-    node?.measure?.((_x, _y, width, height) => {
-        if (width || height)
-            node.measureLayout?.(node as NativeView, (_left, _top, layoutWidth, layoutHeight) => {
-                width = layoutWidth;
-                height = layoutHeight;
-            });
-        read(width, height);
-    });
-}
-
-// Fabric can supply the size at commit. Later changes belong to onLayout.
-function measureNow(node: Measurable, read: ReadSize) {
-    let synchronous = true;
-    measureSize(node, (width, height) => {
-        if (synchronous) read(width, height);
-    });
-    synchronous = false;
 }
 
 function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
@@ -989,6 +965,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.trailing,
         viewport.headers,
         !viewport.geometry.length,
+        !viewport.geometry.variable,
         controls.snapOffsets(props.snapToIndices),
         isDistant(),
         controls.inferCross,
@@ -1172,6 +1149,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         }
         return value;
     };
+    // Android keeps the distance from the right edge while it mounts a new width, if the content is right-to-left. It
+    // also ends animated scrolls then, so a left-to-right app needs rows that never change the width by measuring.
+    viewport.keepsRight = !!(
+        android &&
+        h &&
+        rtl &&
+        (ReactNative.I18nManager?.isRTL || (props.getFixedItemSize && !viewport.geometry?.variable))
+    );
     const scrollProps: Mutable<ScrollViewProps> & React.RefAttributes<NativeScroller> = {
         ...hostProps(props),
         ...((animatedPropsInternal && { animatedProps: animatedPropsInternal }) as object | undefined),
@@ -1221,6 +1206,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ),
         contentContainerStyle: [
             content,
+            android && h && rtl && { direction: viewport.keepsRight ? "rtl" : "ltr" },
             spacing && { columnGap: 0, gap: 0, rowGap: 0 },
             placeholder
                 ? props.alignItemsAtEnd && { flexGrow: 1 }
