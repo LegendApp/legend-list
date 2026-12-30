@@ -60,10 +60,25 @@ function topPadding(style?: ViewStyle | null) {
     return Number(style?.paddingTop ?? style?.paddingVertical ?? style?.padding) || 0;
 }
 
-// Fabric can supply the size at commit. Later changes belong to onLayout.
-function measureNow(node: Partial<Pick<NativeView, "measure">> | null, read: (width: number, height: number) => void) {
-    let synchronous = true;
+type Measurable = Partial<Pick<NativeView, "measure" | "measureLayout">> | null | undefined;
+type ReadSize = (width: number, height: number) => void;
+
+// `measure` includes the scale of every ancestor. `measureLayout` ignores it, but cannot tell that the node is hidden.
+function measureSize(node: Measurable, read: ReadSize) {
     node?.measure?.((_x, _y, width, height) => {
+        if (width || height)
+            node.measureLayout?.(node as NativeView, (_left, _top, layoutWidth, layoutHeight) => {
+                width = layoutWidth;
+                height = layoutHeight;
+            });
+        read(width, height);
+    });
+}
+
+// Fabric can supply the size at commit. Later changes belong to onLayout.
+function measureNow(node: Measurable, read: ReadSize) {
+    let synchronous = true;
+    measureSize(node, (width, height) => {
         if (synchronous) read(width, height);
     });
     synchronous = false;
@@ -773,7 +788,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             function read(row: Row<T>) {
                 const node = viewport.elements.get(row.index) as NativeView | undefined;
-                node?.measure((_x, _y, width, measuredHeight) => {
+                measureSize(node, (width, measuredHeight) => {
                     if (shown !== viewport.frame) return;
                     if (!width && !measuredHeight) return empty(row);
                     const raw = h ? width : measuredHeight;

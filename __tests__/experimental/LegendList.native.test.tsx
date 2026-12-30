@@ -48,6 +48,46 @@ function measureViews(size: () => number | undefined) {
     return { createNodeMock, restore };
 }
 
+test("measures the layout size of rows, the header and the list inside a scaled parent", () => {
+    type Read = (x: number, y: number, width: number, height: number) => void;
+    // Fabric applies the scale of every ancestor to `measure`, but not to `measureLayout`.
+    const node = (height: number) => ({
+        measure: (read: Read) => read(0, 0, 300 * 0.8, height * 0.8),
+        measureLayout: (_node: unknown, read: Read) => read(0, 0, 300, height),
+        scrollTo: () => {},
+    });
+    const Surface = React.forwardRef((props: React.PropsWithChildren, forwarded) => {
+        React.useImperativeHandle(forwarded, () => node(600));
+        return <>{props.children}</>;
+    });
+    const views = measureViews(() => undefined);
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2]}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    ListHeaderComponent={<Text>header</Text>}
+                    ref={ref}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Surface {...props} />}
+                />,
+                { createNodeMock: () => node(60) },
+            );
+        });
+        const state = ref.current!.getState();
+        expect([0, 1, 2].map(state.sizeAtIndex)).toEqual([60, 60, 60]);
+        expect(state.contentLength).toBe(240);
+        expect(state.scrollLength).toBe(600);
+    } finally {
+        act(() => tree?.unmount());
+        views.restore();
+    }
+});
+
 test.each([false, true])("flows the empty component between the header and footer (horizontal: %s)", async (h) => {
     const start = h ? "paddingLeft" : "paddingTop";
     const items: string[] = [];
