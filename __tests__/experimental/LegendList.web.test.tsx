@@ -848,6 +848,11 @@ test("keeps native-only props off its own element and passes them to a custom ho
                 .filter((name) => !/^(children|className|ref|style)$/.test(name))
                 .sort(),
         ).toEqual(["aria-label", "data-kind", "data-testid", "id", "tabIndex"]);
+        const testId = () => tree.root.findByProps({ id: "chat", tabIndex: 0 }).props["data-testid"];
+        act(() => tree.update(list({ testID: "native" })));
+        expect(testId()).toBe("native");
+        act(() => tree.update(list({ "data-testid": "web", testID: "native" })));
+        expect(testId()).toBe("web");
         const received: Record<string, unknown>[] = [];
         const renderScrollComponent = ({ ref: hostRef, children: rows, ...props }: Record<string, any>) => {
             received.push(props);

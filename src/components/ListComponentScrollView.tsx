@@ -111,6 +111,7 @@ interface ExtraPropsFromRN {
     contentInset?: { bottom?: number; left?: number; right?: number; top?: number };
     scrollEventThrottle?: number;
     ScrollComponent?: React.ComponentType<unknown>;
+    testID?: string;
 }
 
 // React Native ScrollView/View props that have no DOM equivalent. Code shared with native often passes them,
@@ -845,6 +846,7 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
         ScrollComponent: _ScrollComponent,
         snapToOffsets,
         className: scrollViewClassNameProp,
+        testID,
         ...webProps
     } = props as ListComponentScrollViewProps & ExtraPropsFromRN & HTMLAttributes<HTMLDivElement>;
     const snapOffsets = !isExternalScroll ? getFiniteSnapOffsets(snapToOffsets) : [];
@@ -863,6 +865,8 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
     return (
         <div
             className={scrollViewClassName}
+            data-testid={testID}
+            // React Native's testID, rendered as react-native-web renders it for every other element
             ref={scrollRef}
             {...(omitNativeOnlyProps(webProps) as HTMLAttributes<HTMLDivElement>)}
             style={scrollViewStyle}
