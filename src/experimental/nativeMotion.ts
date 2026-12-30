@@ -642,8 +642,13 @@ export function nativeMotion<T>(
             }
             if (delay ? v.glide && !begun && !landed(y) : v.deferred) return;
             controls.observed = y ?? controls.observed;
-            // A late completion must not cancel a follow queued by an append or a settled gesture.
-            if (!delay && followFrame !== undefined) return;
+            // A duplicate can round the same offset. A new landing supersedes the queued follow.
+            if (!delay && followFrame !== undefined) {
+                if (y === undefined || abs(y - v.scroll) <= 1) return;
+                v.queuedEnd = false;
+                v.intent = undefined;
+                controls.observeScroll?.(y);
+            }
             settle(y);
         },
         toTop() {
