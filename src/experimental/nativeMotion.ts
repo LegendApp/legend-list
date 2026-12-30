@@ -642,6 +642,8 @@ export function nativeMotion<T>(
             }
             if (delay ? v.glide && !begun && !landed(y) : v.deferred) return;
             controls.observed = y ?? controls.observed;
+            // An instant write can finish after a newer append has queued its own frame.
+            if (!delay && v.queuedEnd) return;
             settle(y);
         },
         toTop() {

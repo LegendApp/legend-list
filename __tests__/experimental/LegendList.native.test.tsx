@@ -6396,11 +6396,17 @@ test.each([false, true])(
         const list = motionList({ synchronous: { getController: () => () => null } });
         try {
             list.grow(1);
+            act(() => clock.advance(64));
+            expect(list.writes).toEqual([750]);
+
+            list.grow(2);
             list.grow(3);
-            expect(list.writes).toEqual([]);
+            // AppKit acknowledges the previous write after the next append has committed.
+            list.run("onMomentumScrollEnd", 750);
+            expect(list.writes).toEqual([750]);
             if (leave) list.scroll(450, 1150);
             act(() => clock.advance(64));
-            expect(list.writes).toEqual(leave ? [] : [850]);
+            expect(list.writes).toEqual(leave ? [750] : [750, 850]);
             expect(list.ref.current!.getState().scroll).toBe(leave ? 450 : 850);
         } finally {
             list.unmount();
