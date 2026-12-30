@@ -37,6 +37,7 @@ type Props<T> = ListProps<T> &
         onScroll?: import("@/types.web").LegendListProps<T>["onScroll"];
         scrollEventThrottle?: number;
         onLayout?: (event: { nativeEvent: { layout: DOMRect } }) => void;
+        onContentSizeChange?: (width: number, height: number) => void;
         scrollEnabled?: boolean;
         showsHorizontalScrollIndicator?: boolean;
         showsVerticalScrollIndicator?: boolean;
@@ -489,6 +490,31 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.events.relativeOffset = undefined;
         };
     }, [scroll]);
+
+    // The DOM has no content size event. A custom host receives the callback and reports for itself.
+    const { onContentSizeChange } = props;
+    const contentSize = useRef<{ height?: number; width?: number; report: typeof onContentSizeChange }>({
+        report: undefined,
+    }).current;
+    useLayoutEffect(() => {
+        contentSize.report = onContentSizeChange;
+    });
+    const reportsSize = !custom && !!onContentSizeChange;
+    useLayoutEffect(() => {
+        if (!reportsSize) return;
+        const node = layer.current!;
+        const observer = new ResizeObserver(() => {
+            // A hidden list has no size to report.
+            if (!node.getClientRects().length) return;
+            const { offsetHeight: height, offsetWidth: width } = node;
+            if (height === contentSize.height && width === contentSize.width) return;
+            contentSize.height = height;
+            contentSize.width = width;
+            contentSize.report?.(width, height);
+        });
+        observer.observe(node, { box: "border-box" });
+        return () => observer.disconnect();
+    }, [reportsSize]);
 
     // Custom hosts may consume onScroll themselves, so read the DOM event directly.
     useLayoutEffect(() => {

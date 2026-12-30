@@ -866,6 +866,87 @@ test("keeps native-only props off its own element and passes them to a custom ho
     }
 });
 
+test("reports each new content size once, to the latest callback", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    const observers = new Map<object, () => void>();
+    class Observer {
+        constructor(private callback: (entries: unknown[]) => void) {}
+        observe(node: object) {
+            if (node === content) observers.set(this, () => this.callback([]));
+        }
+        unobserve() {}
+        disconnect() {
+            observers.delete(this);
+        }
+    }
+    let shown = true;
+    const content = Object.assign(mockListContent(), {
+        getClientRects: () => (shown ? [{}] : []),
+        offsetHeight: 150,
+        offsetWidth: 320,
+    });
+    const host = Object.assign(new EventTarget(), { clientHeight: 200, scrollTop: 0 });
+    const calls: unknown[][] = [];
+    // The public web types omit some props that code shared with React Native passes.
+    const List = LegendList as unknown as React.ComponentType<Record<string, unknown>>;
+    const list = (id?: string, props?: Record<string, unknown>) => (
+        <List
+            data={[1, 2, 3]}
+            estimatedItemSize={50}
+            onContentSizeChange={id && ((...size: number[]) => calls.push([id, ...size]))}
+            renderItem={() => null}
+            {...props}
+        />
+    );
+    const notify = (height = content.offsetHeight) => {
+        content.offsetHeight = height;
+        act(() => {
+            for (const callback of observers.values()) callback();
+        });
+    };
+    let tree!: ReactTestRenderer;
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    try {
+        act(() => {
+            tree = TestRenderer.create(list("a"), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container") ? content : host,
+            });
+        });
+        notify();
+        const [observer] = observers.keys();
+        act(() => tree.update(list("b")));
+        notify();
+        expect([...observers.keys()]).toEqual([observer]);
+        expect(calls).toEqual([["a", 320, 150]]);
+        notify(200);
+        expect(calls).toEqual([
+            ["a", 320, 150],
+            ["b", 320, 200],
+        ]);
+        shown = false;
+        notify(0);
+        shown = true;
+        notify(200);
+        expect(calls).toHaveLength(2);
+        // A custom host gets the callback instead, so the list must not report as well.
+        let received: unknown;
+        const renderScrollComponent = ({ children, onContentSizeChange, ref }: Record<string, any>) => {
+            received = onContentSizeChange;
+            return <main ref={ref}>{children}</main>;
+        };
+        act(() => tree.update(list("c", { renderScrollComponent })));
+        expect(received).toBeFunction();
+        expect(observers.size).toBe(0);
+        act(() => tree.update(list()));
+        expect(observers.size).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+});
+
 test("a 300-row feed sweep renders each row once and a reaction updates one row with separators", () => {
     const host = Object.assign(new EventTarget(), {
         clientHeight: 500,
