@@ -1,7 +1,7 @@
 // Run with bun benchmarks/independent/repeated-edits.ts. Long edit sessions over 10,000 measured rows.
 import assert from "node:assert/strict";
+import { Viewport } from "../../src/core/Viewport";
 import { createDataSource } from "../../src/data-source";
-import { Viewport } from "../../src/viewport/Viewport";
 
 function session(name: string, pick: (n: number) => number, count = 4000) {
     const ids = Array.from({ length: 20_000 }, (_, i) => String(i));

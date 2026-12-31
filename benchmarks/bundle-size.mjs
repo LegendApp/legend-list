@@ -44,12 +44,12 @@ function measurePackage(path) {
 // Isolated imports overlap. They show which responsibilities pull in the rest of the list.
 function measureSource() {
     const roots = {
-        "viewport/LegendList": "LegendList",
-        "viewport/Controls": "Controls",
-        "viewport/Events": "Events",
-        "viewport/Geometry": "Geometry",
-        "viewport/slots": "Slots",
-        "viewport/Viewport": "Viewport",
+        "components/LegendList": "LegendList",
+        "core/Controls": "Controls",
+        "core/Events": "Events",
+        "core/Geometry": "Geometry",
+        "core/slots": "Slots",
+        "core/Viewport": "Viewport",
     };
     const rows = Object.entries(roots).map(([file, name]) => {
         const contents = `export { ${name} } from "./src/${file}"`;

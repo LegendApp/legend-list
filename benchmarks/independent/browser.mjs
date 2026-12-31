@@ -42,7 +42,7 @@ let browser;
 const results = {
     base,
     head: git("rev-parse", "HEAD"),
-    dirty: git("status", "--short", "src/viewport", "src/data-source.ts"),
+    dirty: git("status", "--short", "src"),
     phases: modes,
     rounds,
     windows: memory ? windows : undefined,

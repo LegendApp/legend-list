@@ -103,7 +103,7 @@
         "publish:beta": "bun run scripts/publish.ts beta",
         "test": "bun test",
         "test:viewport": "node scripts/viewport/check.mjs",
-        "test:viewport:regressions": "LIST_STRICT_REGRESSIONS=1 bun test --isolate __tests__/viewport",
+        "test:viewport:regressions": "LIST_STRICT_REGRESSIONS=1 bun test --isolate __tests__",
         "test:viewport:input": "node example-web/tests/input/input.mjs",
         "test:viewport:ios": "bash scripts/viewport/ios/run.sh",
         "test:viewport:web": "node scripts/viewport/check.mjs --web",

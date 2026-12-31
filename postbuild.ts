@@ -25,7 +25,7 @@ const INTEGRATION_REPACKAGED_CORE_PATTERNS = [
     },
     {
         reason: "inlined LegendList component module",
-        regex: /src\/components\/LegendList\.tsx|function\s+LegendListInner(?:\d+)?\s*\(/,
+        regex: /src\/components\/LegendList(\.native)?\.tsx|function\s+LegendListInner(?:\d+)?\s*\(/,
     },
     { reason: "inlined core module", regex: /src\/core\// },
     { reason: "duplicate ContextState detected", regex: /ContextState\s*=\s*React\w*\.createContext\(null\)/ },

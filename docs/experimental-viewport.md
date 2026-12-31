@@ -1,13 +1,13 @@
 # Independent viewport rewrite
 
-The v4 package on `main` uses [src/viewport](../src/viewport). The comparison scripts read the synchronous reference sources at `41babde85` from Git. The historical results below use their original baselines, starting with `005fa3f1`.
+The v4 package on `main` uses [src](../src). The comparison scripts read the synchronous reference sources at `41babde85` from Git. The historical results below use their original baselines, starting with `005fa3f1`.
 
 ## Reproduce
 
 Install the root, example and example-web dependencies, then run these commands from the package root. The browser comparison needs Chrome and Playwright. Set `PLAYWRIGHT_MODULE` to a Playwright ESM entry if it lives outside the project.
 
 ```sh
-bun test __tests__/viewport
+bun test __tests__
 bunx tsc --project tsconfig.viewport.json
 node example-web/tests/viewport-bundle.mjs --breakdown
 bun run build
@@ -16,7 +16,7 @@ node example-web/tests/viewport-list.mjs
 node example-web/tests/viewport-fixtures.mjs
 ```
 
-The [comparison](../example-web/tests/viewport-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/viewport-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, matching window module, React hook, controls, viewport and geometry. It rejects imports from the reference runtime, including external package imports. The [bundle regression test](../__tests__/viewport/Bundle.test.js) builds both platforms with and without the collection as part of the regular suite. It also rejects mixed web and native windows, the public list alone, a mixture of both lists, an external public import and an incomplete candidate. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
+The [comparison](../example-web/tests/viewport-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/viewport-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, matching window module, React hook, controls, viewport and geometry. It rejects imports from the reference runtime, including external package imports. The [bundle regression test](../__tests__/tooling/Bundle.test.js) builds both platforms with and without the collection as part of the regular suite. It also rejects mixed web and native windows, the public list alone, a mixture of both lists, an external public import and an incomplete candidate. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
 
 The [type check](../tsconfig.viewport.json) resolves the two list entry points to the candidate while compiling the existing public inference, compatibility and wrapper cases. A collection retains its editing methods inside renderItem. Passing an arbitrary object implementing the historical subscription API is a type error.
 
@@ -90,15 +90,15 @@ Keep the per-slot subscriptions. They isolate recycling work at a small cost. Th
 
 ## Architecture
 
-- [Geometry](../src/viewport/Geometry.ts) stores sparse row corrections in a Fenwick tree. Lists without an explicit estimate track positive measurements and known counts so a new mean preserves measured sizes. When a caller supplies an estimate, the first fully measured visible window can adjust it using at least two positive, nonfixed measurements. Changing callback identity preserves this sample. A hidden row contributes zero height and stays out of the mean. Custom grid spans use the shared row packer.
-- [Viewport](../src/viewport/Viewport.ts) owns scroll position, layout changes and row assignments. It keeps the current and prepared windows during a synchronous seek. Row keys survive structural edits. A disappearing anchor falls back to a surviving visible row. Collection operations move measured indexes without scanning the prefix. A scroll event reporting the previously committed browser offset cannot overwrite a pending anchor adjustment. Clearing sizes keeps the learned estimate and the visible row’s offset. A full reset drops the estimate and held key.
-- [useViewport](../src/viewport/useViewport.ts) subscribes to the optional collection and writes offsets after React commits the matching extent. [Controls](../src/viewport/Controls.ts) handles navigation, cancellation, state and subscriptions. [Events](../src/viewport/Events.ts) compares committed frames for viewability and list callbacks. External lists measure visibility relative to the window or shared parent, even when the rendered range has reached an edge. A page request can settle after a data change, so the list checks the committed rows again before requesting another page.
-- The [web window](../src/viewport/window.ts) covers one contiguous range. The [native window](../src/viewport/window.native.ts) can also keep the source and destination of a jump mounted, prepare for a fling and reuse rows in place. When bundling the native source directly, resolve `.native.tsx` and `.native.ts` before `.tsx` and `.ts`. The experimental package build and the source size check verify which window module was bundled.
-- [Web](../src/viewport/LegendList.tsx) observes sizes and supports local, window and shared scroll containers. [Native](../src/viewport/LegendList.native.tsx) coalesces measurements and supports the synchronous controller. A mounted list normally starts with at most 50 points of overscan and expands after 100 ms in half-viewport increments. Synchronous controllers and aligned initial jumps start with the full budget. Both platforms use the same [row hooks](../src/viewport/hooks.ts).
+- [Geometry](../src/core/Geometry.ts) stores sparse row corrections in a Fenwick tree. Lists without an explicit estimate track positive measurements and known counts so a new mean preserves measured sizes. When a caller supplies an estimate, the first fully measured visible window can adjust it using at least two positive, nonfixed measurements. Changing callback identity preserves this sample. A hidden row contributes zero height and stays out of the mean. Custom grid spans use the shared row packer.
+- [Viewport](../src/core/Viewport.ts) owns scroll position, layout changes and row assignments. It keeps the current and prepared windows during a synchronous seek. Row keys survive structural edits. A disappearing anchor falls back to a surviving visible row. Collection operations move measured indexes without scanning the prefix. A scroll event reporting the previously committed browser offset cannot overwrite a pending anchor adjustment. Clearing sizes keeps the learned estimate and the visible row’s offset. A full reset drops the estimate and held key.
+- [useViewport](../src/hooks/useViewport.ts) subscribes to the optional collection and writes offsets after React commits the matching extent. [Controls](../src/core/Controls.ts) handles navigation, cancellation, state and subscriptions. [Events](../src/core/Events.ts) compares committed frames for viewability and list callbacks. External lists measure visibility relative to the window or shared parent, even when the rendered range has reached an edge. A page request can settle after a data change, so the list checks the committed rows again before requesting another page.
+- The [web window](../src/core/window.ts) covers one contiguous range. The [native window](../src/core/window.native.ts) can also keep the source and destination of a jump mounted, prepare for a fling and reuse rows in place. When bundling the native source directly, resolve `.native.tsx` and `.native.ts` before `.tsx` and `.ts`. The experimental package build and the source size check verify which window module was bundled.
+- [Web](../src/components/LegendList.tsx) observes sizes and supports local, window and shared scroll containers. [Native](../src/components/LegendList.native.tsx) coalesces measurements and supports the synchronous controller. A mounted list normally starts with at most 50 points of overscan and expands after 100 ms in half-viewport increments. Synchronous controllers and aligned initial jumps start with the full budget. Both platforms use the same [row hooks](../src/hooks/hooks.ts).
 
 A scroll can move a row out of the buffer while leaving it mounted in a spare slot. For native recycling, the viewport can reuse the frame when the same rows retain their slots and positions, the first row and active section stay the same, and the extent is unchanged. The buffered indices and visible range still advance. Native sticky transforms use the header’s natural position. The JS fallback still computes its pinned position.
 
-[Slots](../src/viewport/slots.ts) records whether a recycled frame contains rows of unknown size during assignment. If all sizes are known, a position correction can skip the measurement loop. New attachments, explicit requests, changed extra data and recovery from a hidden host still request measurements.
+[Slots](../src/core/slots.ts) records whether a recycled frame contains rows of unknown size during assignment. If all sizes are known, a position correction can skip the measurement loop. New attachments, explicit requests, changed extra data and recovery from a hidden host still request measurements.
 
 ### Data changes and anchors
 
@@ -126,7 +126,7 @@ The scroll coordination and anchor changes also passed an Android 15 Release run
 
 Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both retained offset 75,500 and content length 100,050 through a sizes reset and then a full cache reset.
 
-The Android fixture also recorded a single pair of momentum callbacks for the animated jump. The same apps mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/viewport/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
+The Android fixture also recorded a single pair of momentum callbacks for the animated jump. The same apps mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/integrations/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
 
 A standalone macOS Release app used React Native macOS 0.83 and the Fabric controller with 2,000 fixed rows. The fixture invoked the mounted controller callbacks directly. Both lists reported buffered indices 0–13 initially, 0–4 during preparation and drag, and 0–13 on release. Both reached offsets 75,000 and 400 with buffered ranges 1,494–1,506 and 2–14. A parent render recreated the fixed-size callback between samples. This tests preparation and release, leaving physical thumb input unverified.
 
@@ -159,7 +159,7 @@ The rewrite previously scanned the rows 32 times per swipe, including 21 empty s
 
 ### Measuring a row above the visible messages
 
-When an earlier message grows by 30 points, both the content height and the position of every subsequent message grow by 30. In a vertical recycled native list with `alignItemsAtEnd`, [PlacedView](../src/viewport/LegendList.native.tsx) now positions ordinary rows from the bottom of the row layer. A change in the layer height moves these rows together. Their offsets change only when their distance from the end changes. The viewport keeps absolute coordinates for navigation and viewability. Sticky headers and custom position components keep their existing placement.
+When an earlier message grows by 30 points, both the content height and the position of every subsequent message grow by 30. In a vertical recycled native list with `alignItemsAtEnd`, [PlacedView](../src/components/LegendList.native.tsx) now positions ordinary rows from the bottom of the row layer. A change in the layer height moves these rows together. Their offsets change only when their distance from the end changes. The viewport keeps absolute coordinates for navigation and viewability. Sticky headers and custom position components keep their existing placement.
 
 A fresh series on the same chat compared this change with `d199c85ec` in six alternating pairs. The native Debug build differed from the previous series. All numbers below are medians over the first two seconds of each swipe.
 
@@ -209,7 +209,7 @@ Each candidate swipe rendered the list once while scrolling, when a date header 
 
 ### What the App A slot counter measures
 
-The synchronous list at `4c50ed9ef` subscribes to an item key in `ContainerSlot`. Its position views subscribe separately to movement, visibility and sticky header changes. The rewrite's [Slot](../src/viewport/slots.ts) also handles measurement readiness and sticky layout. A slot render can therefore leave the message subtree untouched.
+The synchronous list at `4c50ed9ef` subscribes to an item key in `ContainerSlot`. Its position views subscribe separately to movement, visibility and sticky header changes. The rewrite's [Slot](../src/core/slots.ts) also handles measurement readiness and sticky layout. A slot render can therefore leave the message subtree untouched.
 
 Grouping events by list commit in the same two-second window gave the following counts in each of the three swipes before and three swipes after parent isolation.
 
@@ -235,7 +235,7 @@ The first two seconds took 98.0 and 104.1 ms of list React time respectively. JS
 
 ### Values that notify only their consumers
 
-These changes followed an audit of the signals at `10598a9f9`. Counts come from focused renderer tests before and after the change, with regressions covered by [Signals](../__tests__/viewport/Signals.native.test.tsx), [Controls](../__tests__/viewport/Controls.test.ts) and the web list tests. They measure logical work, not frame time.
+These changes followed an audit of the signals at `10598a9f9`. Counts come from focused renderer tests before and after the change, with regressions covered by [Signals](../__tests__/components/Signals.native.test.tsx), [Controls](../__tests__/core/Controls.test.ts) and the web list tests. They measure logical work, not frame time.
 
 - A recycled web row hidden by `experimental_hideItemsUntilMeasured` now becomes visible when its measurement equals the estimate. The slot publishes readiness directly instead of relying on a geometry revision. Web slots skip the native sticky travel limit because CSS handles pinning.
 - `useViewabilityAmount` reports an exit once, with `isViewable` false, both percentages 0 and `sizeVisible` −1. A row waiting for its minimum view time keeps its last amount. A recycled slot ignores a callback for its previous item.
@@ -246,7 +246,7 @@ These changes followed an audit of the signals at `10598a9f9`. Counts come from 
 
 ## Deferred follow-up on expensive rows
 
-Revisit how [Viewport](../src/viewport/Viewport.ts) replenishes the buffer after a direction change. At `ad04e0a8`, the 20 two-row moves in the [native benchmark](../benchmarks/independent/native.tsx) rendered 43 distinct items. The first move added seven rows, then six refills added six rows each. The extra three items were ahead of the viewport.
+Revisit how [Viewport](../src/core/Viewport.ts) replenishes the buffer after a direction change. At `ad04e0a8`, the 20 two-row moves in the [native benchmark](../benchmarks/independent/native.tsx) rendered 43 distinct items. The first move added seven rows, then six refills added six rows each. The extra three items were ahead of the viewport.
 
 A separate Android 15 Release experiment used a 60 Hz emulator, synchronous scrolling, 48-point rows with five text fields and a 14-bar chart, and 3 ms of additional JS work per row. Across four runs, updating the window on every command reduced p95 command-to-scroll-event latency from 36.5 to 19.9 ms and raised median process CPU from 254 to 357.5 ms. That variant changed only imperative commands. During four native flings the hybrid had 17 intervals over 25 ms between position changes and no observed gaps in row coverage.
 

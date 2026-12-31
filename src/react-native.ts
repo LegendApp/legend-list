@@ -6,8 +6,8 @@ import type {
     LegendListDataSourceProps as SourceProps,
     LegendListState as State,
 } from "@/types.react-native";
-import type { LegendListDataSourceModeProps, ViewportRef, ViewportState } from "./viewport/collectionTypes";
-import { LegendList as List } from "./viewport/LegendList.native";
+import type { LegendListDataSourceModeProps, ViewportRef, ViewportState } from "./collectionTypes";
+import { LegendList as List } from "./components/LegendList.native";
 
 export type * from "@/types.react-native";
 export type {
@@ -15,8 +15,8 @@ export type {
     LegendListDataSource,
     LegendListDataSourceModeProps,
     LegendListDataSourceRenderItemProps,
-} from "./viewport/collectionTypes";
-export * from "./viewport/LegendList.native";
+} from "./collectionTypes";
+export * from "./components/LegendList.native";
 export type LegendListState = ViewportState<State>;
 export type LegendListRef = ViewportRef<Ref, State>;
 export type LegendListComponent = <T = any>(

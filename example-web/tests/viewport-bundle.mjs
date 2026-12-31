@@ -12,9 +12,7 @@ export const candidate = (native = false) =>
 
 export function checkGraph(metafile, native, standalone = false) {
     const shared = new Set([
-        "src/core/packRows.ts",
         native ? "src/react-native.ts" : "src/react.ts",
-        "src/utils/getScrollVelocity.ts",
         "src/data-source.ts",
     ]);
     for (const [path, input] of Object.entries(metafile.inputs)) {
@@ -27,26 +25,26 @@ export function checkGraph(metafile, native, standalone = false) {
             }
         }
         const file = relative(process.cwd(), resolve(path)).replaceAll("\\", "/");
-        assert.notEqual(file, "src/viewport/MasonryLayout.ts", "Default list imported masonry");
-        if (file === "<stdin>" || file.startsWith("src/viewport/")) continue;
+        assert.notEqual(file, "src/masonry/MasonryLayout.ts", "Default list imported masonry");
+        if (file === "<stdin>" || /^src\/(components|core|hooks|platform|utils)\//.test(file)) continue;
         if (standalone || file.startsWith("__tests__/") || file.startsWith("src/") || file.startsWith("dist/")) {
             assert.ok(shared.has(file), "Independent list imported " + path);
         }
     }
     const inputs = Object.values(metafile.outputs)[0].inputs;
-    const oppositeWindow = native ? "src/viewport/window.ts" : "src/viewport/window.native.ts";
+    const oppositeWindow = native ? "src/core/window.ts" : "src/core/window.native.ts";
     assert.ok(
         !Object.keys(inputs).some((path) => resolve(path) === resolve(oppositeWindow)),
         "Unexpected window implementation " + oppositeWindow,
     );
     for (const file of [
-        native ? "src/viewport/LegendList.native.tsx" : "src/viewport/LegendList.tsx",
-        native ? "src/viewport/window.native.ts" : "src/viewport/window.ts",
-        "src/viewport/Viewport.ts",
-        "src/viewport/Geometry.ts",
-        "src/viewport/Controls.ts",
-        "src/viewport/Events.ts",
-        "src/viewport/useViewport.ts",
+        native ? "src/components/LegendList.native.tsx" : "src/components/LegendList.tsx",
+        native ? "src/core/window.native.ts" : "src/core/window.ts",
+        "src/core/Viewport.ts",
+        "src/core/Geometry.ts",
+        "src/core/Controls.ts",
+        "src/core/Events.ts",
+        "src/hooks/useViewport.ts",
     ]) {
         assert.ok(
             Object.entries(inputs).some(([name, v]) => resolve(name) === resolve(file) && v.bytesInOutput),

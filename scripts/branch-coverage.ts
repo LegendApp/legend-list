@@ -81,7 +81,7 @@ function runCoverage() {
     };
     console.log("Collecting full-suite coverage...");
     collect(["--isolate"]);
-    collect(["./__tests__/viewport/Integrations.cases.tsx"]);
+    collect(["./__tests__/integrations/Integrations.cases.tsx"]);
     const diff = run(["git", "diff", "--unified=0", base, "--", "src"]);
     const changed = parseChangedLines(diff);
     for (const file of run(["git", "ls-files", "--others", "--exclude-standard", "src"])

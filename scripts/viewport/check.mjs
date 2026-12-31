@@ -21,14 +21,7 @@ function check(label, command, ...args) {
 }
 
 if (!process.argv.includes("--web")) {
-    check(
-        "Viewport tests",
-        "bun",
-        "test",
-        "--isolate",
-        "__tests__/viewport",
-        "__tests__/components/LegendList.viewabilityDataReplace.test.tsx",
-    );
+    check("List tests", "bun", "test", "--isolate", "./__tests__");
 }
 check("List package", "bun", "run", "build");
 check("Package types", "bun", "run", "tsc:package-types");

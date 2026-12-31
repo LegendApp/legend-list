@@ -1,4 +1,4 @@
 {
     "extends": "./tsconfig.type-tests.json",
-    "include": ["__tests__/types/public*.types.tsx", "__tests__/viewport/collection.types.tsx", "benchmarks/independent/*.tsx", "benchmarks/independent/android/fixture.tsx"]
+    "include": ["__tests__/types/public*.types.tsx", "__tests__/types/collection.types.tsx", "benchmarks/independent/*.tsx", "benchmarks/independent/android/fixture.tsx"]
 }

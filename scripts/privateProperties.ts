@@ -1,3 +1,8 @@
+import type { Controls } from "../src/core/Controls";
+import type { Events } from "../src/core/Events";
+import type { Geometry } from "../src/core/Geometry";
+import type { Slots } from "../src/core/slots";
+import type { ListInputs, Row, Viewport } from "../src/core/Viewport";
 import type {
     AnchoredEndSpaceConfig,
     LegendListRef,
@@ -6,11 +11,6 @@ import type {
 } from "../src/types.base";
 import type { LegendListProps as NativeProps } from "../src/types.react-native";
 import type { LegendListProps as WebProps } from "../src/types.web";
-import type { Controls } from "../src/viewport/Controls";
-import type { Events } from "../src/viewport/Events";
-import type { Geometry } from "../src/viewport/Geometry";
-import type { Slots } from "../src/viewport/slots";
-import type { ListInputs, Row, Viewport } from "../src/viewport/Viewport";
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type Reserved =

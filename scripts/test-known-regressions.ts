@@ -1,7 +1,7 @@
 // Run after building the package.
 const checks = [
     ["bun", "test", "./__tests__/components/LegendList.package.cases.tsx"],
-    ["bun", "test", "--isolate", "./__tests__/viewport"],
+    ["bun", "test", "--isolate", "./__tests__"],
     ["bunx", "tsc", "--noEmit", "--project", "tsconfig.package-types.json"],
 ];
 let failed = false;

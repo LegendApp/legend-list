@@ -17,15 +17,15 @@ CI already runs all Bun tests with `--isolate`, so it runs only the package and 
 ## What a failure means
 
 - [Shared behavior](experimental-shared-tests.md) exercises public native list behavior. The browser suite compares v4 with the historical reference.
-- [App scenarios](../__tests__/viewport/AppScenarios.test.ts) replay list operations from App A, Markdown, Code and Settings with synthetic data. They check a chat reader's position, changing sticky indices, a shrinking and growing viewport, streaming at the end, paragraph focus and edits, a million-line indexed document with an insertion above the viewport, and the settings window releasing temporary measurement pins after a jump. A failure names the sequence. These tests do not run the apps or their native text editors.
-- [Native row tests](../__tests__/viewport/LegendList.native.test.tsx) count work on a mocked host. Two warm 30-row legs allow 60 cell renders and no mounts or unmounts. Repeated identical layouts must cause zero measurements, then resizing one message must measure only that message. Typing six characters in the Markdown scenario should publish exactly six updates to that paragraph. Four long jumps and an insertion in Code must use fewer than 1,000 key and item reads.
-- [Bundle tests](../__tests__/viewport/Bundle.test.js) check the source import graph with production flags. Their size limits are deliberately loose: 150,000 bytes minified and 50,000 gzip on each platform, with up to 10,000/4,000 more for the data source. They catch bundling a second implementation, not ordinary growth. Use `node example-web/tests/viewport-bundle.mjs --breakdown` to see where bytes go.
+- [App scenarios](../__tests__/core/AppScenarios.test.ts) replay list operations from App A, Markdown, Code and Settings with synthetic data. They check a chat reader's position, changing sticky indices, a shrinking and growing viewport, streaming at the end, paragraph focus and edits, a million-line indexed document with an insertion above the viewport, and the settings window releasing temporary measurement pins after a jump. A failure names the sequence. These tests do not run the apps or their native text editors.
+- [Native row tests](../__tests__/components/LegendList.native.test.tsx) count work on a mocked host. Two warm 30-row legs allow 60 cell renders and no mounts or unmounts. Repeated identical layouts must cause zero measurements, then resizing one message must measure only that message. Typing six characters in the Markdown scenario should publish exactly six updates to that paragraph. Four long jumps and an insertion in Code must use fewer than 1,000 key and item reads.
+- [Bundle tests](../__tests__/tooling/Bundle.test.js) check the source import graph with production flags. Their size limits are deliberately loose: 150,000 bytes minified and 50,000 gzip on each platform, with up to 10,000/4,000 more for the data source. They catch bundling a second implementation, not ordinary growth. Use `node example-web/tests/viewport-bundle.mjs --breakdown` to see where bytes go.
 - To measure what an app bundles, run `bun run build` followed by `node example-web/tests/viewport-bundle.mjs --package`. This includes the package build’s private field renaming and measures whether the app bundler can remove development diagnostics. Each line gives minified and gzip bytes for the list alone and then with the data source.
 - Chromium compares the built package against `41babde85` in nine [browser scenarios](../example-web/tests/viewport-list.mjs) and exercises [web fixtures](../example-web/tests/viewport-fixtures.mjs) against source. Run either file directly with Node for full output. Pass `--package` to the comparison to select the package.
 
 ## App transition regressions
 
-[AppRegressions.test.ts](../__tests__/viewport/AppRegressions.test.ts) runs in the normal suite. The 22 cases include app transitions, editing and resize controls.
+[AppRegressions.test.ts](../__tests__/core/AppRegressions.test.ts) runs in the normal suite. The 22 cases include app transitions, editing and resize controls.
 
 - Review Files mixes 2,940 mostly fixed diff lines with measured file groups. The end, middle, start and repeated end must survive a parent render with equivalent inline callbacks. Controls omit that render or keep the callbacks stable. Change the size callback, type callback, both, or only the array identity. On the affected code the middle is row 840 instead of 1,470. The iOS variation checks that releasing the first jump does not change the acknowledged content height. Previously it shrank by 241 pt.
 - Chat prepends eight pages of 35 messages. The same key must stay within 2 pt before and after measuring new rows. With 10 pt of top padding the position previously held at insertion and changed after measurement. The zero-padding control holds throughout. With padding, compare offsets 9 and 10 to isolate the first visible pixel of the preceding row.
@@ -36,7 +36,7 @@ These are deterministic geometry checks using representative heights. Use the ap
 
 ## Regression tests and work limits
 
-The default Bun suite runs the [edit and recycling budgets](../__tests__/viewport/RegressionBudgets.test.tsx), [browser ownership tests](../__tests__/viewport/BrowserMotion.test.tsx), native animation checks and editor scenarios without launching a device. It checks work by counting calls, renders, mounts and scroll commands. Elapsed time and memory depend on the host and are reported separately.
+The default Bun suite runs the [edit and recycling budgets](../__tests__/components/RegressionBudgets.test.tsx), [browser ownership tests](../__tests__/platform/BrowserMotion.test.tsx), native animation checks and editor scenarios without launching a device. It checks work by counting calls, renders, mounts and scroll commands. Elapsed time and memory depend on the host and are reported separately.
 
 Run **`bun run test:viewport:regressions`** to enforce every expectation. Each case below now runs in the ordinary suite as well.
 
@@ -44,7 +44,7 @@ Run **`bun run test:viewport:regressions`** to enforce every expectation. Each c
 - With a 50 px follow threshold, End landing 26 or 50 px short should still follow the next append. The 51 px control must stay put.
 - Reassigning an outer row must not show the previous parent's horizontal offset. An explicit `dataKey` is the passing control.
 
-[Native velocity](../__tests__/viewport/NativeVelocity.test.tsx) uses controlled scroll offsets and timestamps. It separates native movement from layout corrections, covers delayed delivery and checks that a sub-frame event replaces the prior sample. Shared tests check the weighted speed during acceleration, deceleration and reversal. The controls and navigation tests check that the first movement and an isolated fast frame leave adaptive rendering in normal mode. Instant and animated jumps clear velocity until two new samples arrive. Run the [native window checks](../scripts/viewport/native-window/README.md) as well to verify the actual draw range between events.
+[Native velocity](../__tests__/platform/NativeVelocity.test.tsx) uses controlled scroll offsets and timestamps. It separates native movement from layout corrections, covers delayed delivery and checks that a sub-frame event replaces the prior sample. Shared tests check the weighted speed during acceleration, deceleration and reversal. The controls and navigation tests check that the first movement and an isolated fast frame leave adaptive rendering in normal mode. Instant and animated jumps clear velocity until two new samples arrive. Run the [native window checks](../scripts/viewport/native-window/README.md) as well to verify the actual draw range between events.
 
 ## Trusted browser input
 
@@ -114,11 +114,11 @@ bun run test:viewport:ios "$TRACE_OUT/ListCoverage.app" --trace-jumps
 
 Each round reverses the order of the four list and adapter combinations. Each combination jumps to the end and back with normal JS, then repeats with one 34 ms JS stall during motion. The 64-jump run must finish with zero failures, including missing stall triggers. The command returns nonzero on any failure and keeps the results of every jump in the fixture's Documents/jumps.json. Collect that file before replacing the app. Compare ordinary and delayed samples separately.
 
-For each failed jump, compare the visible row intervals at the last sample before the display tick with the next layout. A correct final position can hide a one-refresh gap. A recording can confirm which gaps reached the screen. The [deterministic replay](../__tests__/viewport/JumpCoverage.test.ts) exercises the observer against a captured boundary without relying on the simulator producing the same scheduling delay.
+For each failed jump, compare the visible row intervals at the last sample before the display tick with the next layout. A correct final position can hide a one-refresh gap. A recording can confirm which gaps reached the screen. The [deterministic replay](../__tests__/tooling/JumpCoverage.test.ts) exercises the observer against a captured boundary without relying on the simulator producing the same scheduling delay.
 
 ### Check app behavior across input and scrolling modes
 
-Run `bun test __tests__/viewport/AppScenarios.test.ts` for the fast viewport checks.
+Run `bun test __tests__/core/AppScenarios.test.ts` for the fast viewport checks.
 The App A case runs all four combinations of array or factory source and synchronous scrolling on or off.
 It checks the sticky date and message position after loading older messages, appending while reading,
 resizing the keyboard area and changing the height of the last message.

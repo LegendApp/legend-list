@@ -1,0 +1,84 @@
+import { expect, test } from "bun:test";
+import { createRequire } from "node:module";
+import { candidate, checkGraph, measure } from "../../example-web/tests/viewport-bundle.mjs";
+
+const require = createRequire(import.meta.url);
+const esbuild = createRequire(require.resolve("tsup"))("esbuild");
+
+for (const native of [false, true]) {
+    test(`the independent ${native ? "native" : "web"} list builds with and without the collection`, async () => {
+        // Loose ceilings that catch bundling the wrong implementation, not ordinary growth.
+        const [minified, gzip] = await measure(native, false);
+        const [withSource, withSourceGzip] = await measure(native, true);
+        expect(minified).toBeLessThanOrEqual(150_000);
+        expect(gzip).toBeLessThanOrEqual(50_000);
+        expect(withSource - minified).toBeLessThanOrEqual(10_000);
+        expect(withSourceGzip - gzip).toBeLessThanOrEqual(4_000);
+    });
+}
+
+test("rejects a mixed platform graph or a reference layout dependency", async () => {
+    const graph = async (contents, external = []) => {
+        const { metafile } = await esbuild.build({
+            bundle: true,
+            external,
+            metafile: true,
+            packages: "external",
+            stdin: { contents, resolveDir: process.cwd() },
+            write: false,
+        });
+        return metafile;
+    };
+    const independent = `export { LegendList as Candidate } from ${JSON.stringify(candidate())};`;
+    const masonry = await graph(`${independent}export { masonryGeometry } from "./src/masonry/MasonryLayout";`);
+    expect(() => checkGraph(masonry, false)).toThrow(/Default list imported masonry/);
+    const bothWindows = await graph(`${independent}export { previousJump } from "./src/core/window.native";`);
+    expect(() => checkGraph(bothWindows, false)).toThrow(/Unexpected window implementation/);
+    const withOldStore = await graph(
+        `${independent}export { useDataSource } from "./src/data-source";export { createListLayout } from "./__tests__/reference/LayoutStore";`,
+    );
+    expect(() => checkGraph(withOldStore, false)).toThrow(/Independent list imported .*LayoutStore/);
+    const hidden = await graph(`${independent}export { LegendList } from "@legendapp/list/react";`, [
+        "@legendapp/list/react",
+    ]);
+    expect(() => checkGraph(hidden, false)).toThrow(/@legendapp/);
+    const missing = await graph('export { Geometry } from "./src/core/Geometry";');
+    expect(() => checkGraph(missing, false)).toThrow(/Missing independent implementation/);
+});
+
+test("integration entries bind the independent web list under the browser condition", async () => {
+    const { exports } = require("../../package.json");
+    expect(Object.keys(exports)).not.toContain("./data-source");
+    // The package maps the React Native entry to the React entry for browsers and Metro web.
+    expect(exports["./react-native"].browser.import).toBe("./react.mjs");
+    const entries = {
+        "@legendapp/list/react": candidate(),
+        "@legendapp/list/react-native": candidate(),
+        "@legendapp/list/reanimated": require.resolve("../../src/integrations/reanimated.tsx"),
+    };
+    for (const entry of ["section-list/index.ts", "integrations/reanimated.tsx", "integrations/keyboard.tsx"]) {
+        const { metafile } = await esbuild.build({
+            bundle: true,
+            conditions: ["browser"],
+            entryPoints: [require.resolve(`../../src/${entry}`)],
+            external: ["react", "react-dom", "react-native", "react-native-keyboard-controller", "react-native-reanimated"],
+            format: "esm",
+            logLevel: "silent",
+            metafile: true,
+            plugins: [
+                {
+                    name: "package-entries",
+                    setup(build) {
+                        build.onResolve({ filter: /^@legendapp\/list\/(react|react-native|reanimated)$/ }, ({ path }) => ({
+                            path: entries[path],
+                        }));
+                    },
+                },
+            ],
+            write: false,
+        });
+        const inputs = Object.keys(metafile.inputs);
+        expect(inputs).toContain("src/components/LegendList.tsx");
+        expect(inputs).not.toContain("src/components/LegendList.native.tsx");
+    }
+});

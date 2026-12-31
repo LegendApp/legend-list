@@ -1,7 +1,7 @@
 import type * as React from "react";
 
 import { LegendList, type LegendListProps, type LegendListRef } from "@legendapp/list/react-native";
-import { createMasonry, type MasonryProps } from "./viewport/createMasonry";
+import { createMasonry, type MasonryProps } from "./masonry/createMasonry";
 
 export type MasonryListProps<T> = MasonryProps<LegendListProps<T>>;
 export const MasonryList = createMasonry(LegendList) as <T>(

@@ -1,13 +1,13 @@
 # Public list behavior tests
 
-[SharedBehavior.test.tsx](../__tests__/viewport/SharedBehavior.test.tsx) exercises the native list through the public package import. The browser comparison uses a pinned reference from Git.
+[SharedBehavior.test.tsx](../__tests__/components/SharedBehavior.test.tsx) exercises the native list through the public package import. The browser comparison uses a pinned reference from Git.
 
 See [automated rewrite checks](experimental-checks.md) for the full suite, browser checks and iOS Release app.
 
 ## Running
 
-- `bun test __tests__/viewport/SharedBehavior.test.tsx` runs the cases on their own.
-- `bun test --isolate __tests__/viewport/SharedBehavior.test.tsx` runs them in a fresh global environment, as isolated CI does.
+- `bun test __tests__/components/SharedBehavior.test.tsx` runs the cases on their own.
+- `bun test --isolate __tests__/components/SharedBehavior.test.tsx` runs them in a fresh global environment, as isolated CI does.
 - `bun test` includes the file through the default discovery, so no script change is needed.
 
 The harness mounts recycling lists through the public React Native entrypoint.

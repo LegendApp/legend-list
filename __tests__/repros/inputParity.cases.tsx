@@ -3,11 +3,11 @@
 import * as React from "react";
 import { Platform, ScrollView } from "react-native";
 
-import { Controls } from "@/viewport/Controls";
-import { LegendList } from "@/viewport/LegendList.native";
-import { acknowledge, expectOffset, nativeMotion } from "@/viewport/nativeMotion";
-import { type Handle, useViewport } from "@/viewport/useViewport";
-import { Viewport } from "@/viewport/Viewport";
+import { LegendList } from "@/components/LegendList.native";
+import { Controls } from "@/core/Controls";
+import { Viewport } from "@/core/Viewport";
+import { type Handle, useViewport } from "@/hooks/useViewport";
+import { acknowledge, expectOffset, nativeMotion } from "@/platform/nativeMotion";
 import { describe, expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";

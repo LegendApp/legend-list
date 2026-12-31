@@ -7,8 +7,8 @@ for (const seed of [1, 3]) {
             [
                 process.execPath,
                 "test",
-                "./__tests__/viewport/Integrations.cases.tsx",
-                "./__tests__/viewport/LegendList.native.test.tsx",
+                "./__tests__/integrations/Integrations.cases.tsx",
+                "./__tests__/components/LegendList.native.test.tsx",
                 "--randomize",
                 `--seed=${seed}`,
             ],

@@ -7,7 +7,7 @@ Check the installed version of `@legendapp/list` in your lockfile. Start from th
 | 3.x maintenance | `@legendapp/list@3` | [v3](https://github.com/LegendApp/legend-list/tree/v3) | [src/react.ts and src/react-native.ts](https://github.com/LegendApp/legend-list/tree/v3/src) |
 | 4.x development | `@legendapp/list@next` | [main](https://github.com/LegendApp/legend-list/tree/main) | [src/react.ts and src/react-native.ts](https://github.com/LegendApp/legend-list/tree/main/src) |
 
-The v4 implementation lives in [src/viewport](src/viewport). Check [the build entrypoints](tsup.config.ts) for wrappers and integrations.
+The v4 list lives in [src](src). Start with [components](src/components) for rendering, [core](src/core) for layout and scrolling, [hooks](src/hooks) for React hooks and [platform](src/platform) for host behavior. The optional [masonry layout](src/masonry) ships separately. Tests follow the same folders in [__tests__](__tests__). Check [the build entrypoints](tsup.config.ts) for wrappers and integrations.
 
 Reproduce the problem using `@legendapp/list/react` or `@legendapp/list/react-native`, or the affected integration. Include the exact package version, platform, steps and expected result. If both versions fail, share the reproduction and open a separate PR for each affected branch. If the target is unclear, start with an issue.
 

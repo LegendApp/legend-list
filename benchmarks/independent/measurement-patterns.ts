@@ -1,8 +1,8 @@
 // Run each case in a fresh process so the post-GC delta excludes earlier trees.
 import { heapStats } from "bun:jsc";
 import assert from "node:assert/strict";
+import { Geometry } from "../../src/core/Geometry";
 import { createDataSource } from "../../src/data-source";
-import { Geometry } from "../../src/viewport/Geometry";
 
 const pattern = process.argv[2] ?? "10";
 const stride = Number(pattern);
