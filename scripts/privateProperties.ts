@@ -26,6 +26,8 @@ type Reserved =
     | keyof SynchronousScrollControllerProps
     // The macOS row view reads this prop outside the JS bundle.
     | "blockOffset"
+    // useListener receives this field by name at runtime.
+    | "notify"
     | Keys<NativeProps>
     | Keys<WebProps>
     | keyof typeof WorkKey
@@ -209,6 +211,17 @@ type ViewportField =
     | keyof ListInputs<unknown>;
 // Like storeFields, these are private class members omitted by keyof.
 const viewportPrivate = [
+    "above",
+    "checkCells",
+    "fitRow",
+    "found",
+    "indexed",
+    "keepTail",
+    "setFixed",
+    "shared",
+    "stale",
+    "unknown",
+    "unmeasured",
     "allocated",
     "amounts",
     "applyData",
@@ -274,6 +287,20 @@ const viewportPrivate = [
 ] as const;
 const viewportFields = [
     ...viewportPrivate,
+    "cancelMeasure",
+    "events",
+    "history",
+    "openedAtEnd",
+    "readRow",
+    "reconcile",
+    "refresh",
+    "relocate",
+    "resample",
+    "reversed",
+    "sameSpans",
+    "resolveRows",
+    "learnGridEnd",
+    "holdTotal",
     "adjustments",
     "approach",
     "averages",
@@ -291,6 +318,12 @@ const viewportFields = [
     "estimate",
     "estimateFromRows",
     "finishJump",
+    "confirmingEnd",
+    "corrections",
+    "destination",
+    "fillsFromEnd",
+    "keepsRight",
+    "needsRows",
     "fitCross",
     "fling",
     "followingEnd",
