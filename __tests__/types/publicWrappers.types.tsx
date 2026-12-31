@@ -360,3 +360,9 @@ const collections = [
     <Keyboard dataSource={messages} key="keyboard" renderItem={({ item }) => item?.id} />,
 ];
 void collections;
+
+import type { useAnimatedStyle } from "react-native-reanimated";
+
+declare const animatedStyle: ReturnType<typeof useAnimatedStyle<{ opacity: number }>>;
+const styledList = <Reanimated<Item> data={[]} renderItem={() => null} style={[{ flex: 1 }, animatedStyle]} />;
+void styledList;
