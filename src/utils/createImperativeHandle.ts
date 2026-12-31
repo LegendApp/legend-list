@@ -290,7 +290,7 @@ export function createImperativeHandle(
             cancelScroll(ctx);
             // The app scrolls the scroll view next: an MVCP adjustment's window would drop that scroll
             // as a stale event and then assert the list's old offset again.
-            state.scheduledWork.cancel(WorkKey.clearMVCPScrollIgnore);
+            state.scheduledWork.cancel("ignoreScrollFromMVCP");
             state.ignoreScrollFromMVCP = undefined;
             state.ignoreScrollFromMVCPIgnored = false;
         },

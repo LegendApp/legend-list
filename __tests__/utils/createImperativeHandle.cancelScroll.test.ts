@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import { cancelScroll } from "@/core/cancelScroll";
-import { WorkKey } from "@/core/ScheduledWork";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import { createImperativeHandle } from "@/utils/createImperativeHandle";
@@ -45,14 +44,14 @@ describe.each(["ios", "android"] as const)("public cancelScroll clears MVCP igno
         try {
             expect(ctx.state.scroll).toBe(1500);
             expect(ctx.state.ignoreScrollFromMVCP).toEqual({ lt: 1200 });
-            expect(ctx.state.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
+            expect(ctx.state.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
 
             ctx.state.ignoreScrollFromMVCPIgnored = true;
             createImperativeHandle(ctx).cancelScroll();
 
             expect(ctx.state.ignoreScrollFromMVCP).toBeUndefined();
             expect(ctx.state.ignoreScrollFromMVCPIgnored).toBe(false);
-            expect(ctx.state.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(false);
+            expect(ctx.state.scheduledWork.has("ignoreScrollFromMVCP")).toBe(false);
 
             updateScroll(ctx, 1000, true);
             expect(ctx.state.scroll).toBe(1000);
@@ -70,7 +69,7 @@ describe.each(["ios", "android"] as const)("public cancelScroll clears MVCP igno
             cancelScroll(ctx);
 
             expect(ctx.state.ignoreScrollFromMVCP).toEqual({ lt: 1200 });
-            expect(ctx.state.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
+            expect(ctx.state.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
 
             updateScroll(ctx, 1000, true);
             expect(ctx.state.scroll).toBe(1500);
