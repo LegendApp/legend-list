@@ -36,6 +36,7 @@ const external = [
     "@legendapp/list/react-native",
     "@legendapp/list/animated",
     "@legendapp/list/reanimated",
+    "@legendapp/list/section-list",
 ];
 
 const webEntryPoints: Record<string, string> = {
