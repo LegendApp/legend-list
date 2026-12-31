@@ -388,6 +388,36 @@ describe("experimental viewport", () => {
         expect(v.update({ observed: 527 }).rows.find((row) => row.sticky)?.top).toBe(527);
     });
 
+    test.each([true, false])("reuses native sticky rows across buffer changes in both directions (ios %s)", (ios) => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.nativeSticky = true;
+        v.update({
+            height: 600,
+            inputs: {
+                ...inputs,
+                drawDistance: 400,
+                ios,
+                native: true,
+                recycleItems: true,
+                stickyHeaderIndices: [0, 20, 40, 60],
+            },
+        });
+        const before = v.update({ observed: 1900 });
+        expect(v.update({ observed: 1999 })).toBe(before);
+        expect(v.activeStickyIndex).toBe(20);
+        const after = v.update({ observed: 2000 });
+        expect(v.activeStickyIndex).toBe(40);
+        expect(after.rows.some((r) => r.index === 40)).toBe(true);
+        expect(v.update({ observed: 2100 })).toBe(after);
+        const reverse = v.update({ observed: 2050 });
+        expect(v.update({ observed: 2001 })).toBe(reverse);
+        v.update({ observed: 1999 });
+        expect(v.activeStickyIndex).toBe(20);
+        v.nativeSticky = false;
+        expect(v.update({ observed: 1948 }).rows.find((r) => r.sticky)?.top).toBe(1948);
+    });
+
     test("advances a sticky chat without publishing the same recycled slots again", () => {
         const v = new Viewport<number>();
         v.drawLimit = Infinity;

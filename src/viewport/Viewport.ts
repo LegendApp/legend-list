@@ -1090,7 +1090,11 @@ export class Viewport<T> {
             this.split ||
             step >= distance ||
             (observed && (drawLimit !== Infinity || (isNative && (inputs.numColumns ?? 1) > 1))) ||
-            (headers && (isNative || !observed || inputs.horizontal)) ||
+            // The fallback moves the header in JS. Small native buffers need the full directional lead.
+            (headers &&
+                (!observed ||
+                    inputs.horizontal ||
+                    (isNative && (!this.nativeSticky || distance <= 2 * this.geometry.estimate)))) ||
             (!observed && inputs.alwaysRender) ||
             this.pin ||
             this.landing ||
@@ -1105,9 +1109,9 @@ export class Viewport<T> {
             last = headers ? headers.last : rows.at(-1 - this.pins);
         const top = offset - this.leading;
         // The host can advance another step before replacement rows commit.
-        // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
+        // Keep the full margin ahead of pinned rows and sticky section transitions.
         const margin = observed
-            ? max(inputs.alwaysRender ? distance : distance / 2, step + this.stride, scrollLookahead(this))
+            ? max(inputs.alwaysRender || headers ? distance : distance / 2, step + this.stride, scrollLookahead(this))
             : min(distance, drawLimit ?? Infinity) / 2;
         if (
             !last ||
