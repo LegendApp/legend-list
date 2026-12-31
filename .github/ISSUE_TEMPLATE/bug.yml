@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a problem with Legend List
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Installed @legendapp/list version
+      placeholder: "3.10.0 or 4.0.0-next.12"
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Affected versions
+      options:
+        - 3.x (v3)
+        - 4.x (main)
+        - Both
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Include platform, public import, steps, expected behavior and actual result.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Other versions, devices or workarounds tested

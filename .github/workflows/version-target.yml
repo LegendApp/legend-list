@@ -1,0 +1,26 @@
+name: PR version target
+
+on:
+  pull_request:
+    branches: [main, v3]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check declared major against the base branch
+        run: |
+          node <<'JS'
+          const { pull_request: pr } = require(process.env.GITHUB_EVENT_PATH);
+          const expected = pr.base.ref === "v3" ? "3" : "4";
+          const targets = (pr.body ?? "").split(/\r?\n/).filter(line => /^target major:/i.test(line));
+          const declared = targets.length === 1 && targets[0].match(/^target major:\s*v?([34])\s*$/i)?.[1];
+          if (!declared) {
+            console.log("::warning::Add one line stating Target major: 3 for v3 or Target major: 4 for main.");
+          } else if (declared !== expected) {
+            console.log("::warning::The declared target differs from the PR base. Check the diff before switching bases. Use v3 for 3.x and main for 4.x.");
+          }
+          JS

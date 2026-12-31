@@ -1,6 +1,6 @@
 # Legend List
 
-Development on `main` targets v4. The `v3` branch carries maintenance fixes for v3.
+**This branch is for v4.** Start fixes for 3.x on [v3](https://github.com/LegendApp/legend-list/tree/v3) (`@legendapp/list@3`). Develop 4.x on [main](https://github.com/LegendApp/legend-list/tree/main) (`@legendapp/list@next`). [Choose the right PR base](CONTRIBUTING.md) before editing.
 
 Version 4 requires React 18 or later. React Native apps must use the New Architecture (Fabric).
 
