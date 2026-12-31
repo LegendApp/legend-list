@@ -215,3 +215,35 @@ test("a measurement only repositions retained slots that come after it", () => {
     remeasure(0);
     expect(signal.top).toBe(row!.top - 10);
 });
+
+test("holding the viewport after a tall measurement moves released rows above the anchor", () => {
+    const view = new Viewport<number>();
+    const slots = new Slots(view);
+    const data = Array.from({ length: 200 }, (_, i) => i);
+    view.update({
+        height: 300,
+        inputs: {
+            data,
+            estimatedItemSize: 100,
+            estimateFromRows: true,
+            keyExtractor: String,
+            native: true,
+            recycleItems: true,
+        },
+    });
+    const g = view.geometry;
+    g.measure(60, 100, "60");
+    g.learn();
+    const row = view.describe(60, g.offset(60), 60, "60", undefined);
+    row.slot = 0;
+    slots.assign({ ...view.frame, rows: [row] });
+    const signal = slots.signals[0]!;
+    signal.move = () => {};
+    view.released.set(row.key, row);
+    const anchor = g.offset(65);
+    g.measure(61, 400, "61");
+    g.hold(65, anchor);
+    slots.assign({ ...view.frame, rows: [] });
+    expect(g.offset(65)).toBeCloseTo(anchor);
+    expect(signal.top).toBeCloseTo(g.offset(60));
+});

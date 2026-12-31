@@ -847,12 +847,15 @@ export class Geometry<T> {
             // Use their size above the window when they agree with each other but differ from the average.
             const size = this.known(first);
             if (size && size === this.known(first + 1) && size === this.known(first + 2) && size !== this.known(at)) {
+                this.dirty = 0;
                 this.free = this.unmeasured(first);
                 this.above = size;
                 return;
             }
             if (!rising) return;
         }
+        // Redistributing a measurement can move released rows before the measured row.
+        this.dirty = 0;
         this.free = this.unmeasured(index);
         if (this.free) {
             const above = this.above + (top - this.offset(index)) / this.free;
