@@ -141,7 +141,11 @@ export function peekLogicalHorizontalOffset(
         return rawOffset;
     }
     let mode = getNativeHorizontalRTLScrollType(state);
-    if (rawOffset < 0 && (Platform.OS !== "web" || mode !== "normal")) {
+    if (
+        rawOffset < 0 &&
+        !(Platform.OS === "ios" && state.horizontalRTLScrollType === "inverted") &&
+        (Platform.OS !== "web" || mode !== "normal")
+    ) {
         mode = "negative";
     }
     if (mode === "negative") {
@@ -171,7 +175,10 @@ export function toLogicalHorizontalOffset(
         return clampHorizontalOffset(rawOffset, maxOffset);
     }
 
-    if (rawOffset < 0 || mode === "negative") {
+    if (
+        (rawOffset < 0 && !(Platform.OS === "ios" && state.horizontalRTLScrollType === "inverted")) ||
+        mode === "negative"
+    ) {
         state.horizontalRTLScrollType = "negative";
         return clampHorizontalOffset(-rawOffset, maxOffset);
     }
