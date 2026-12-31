@@ -288,6 +288,11 @@ export function createImperativeHandle(
         cancelScroll: () => {
             armAppScrollRearm(ctx);
             cancelScroll(ctx);
+            // The app scrolls the scroll view next: an MVCP adjustment's window would drop that scroll
+            // as a stale event and then assert the list's old offset again.
+            state.scheduledWork.cancel("ignoreScrollFromMVCP");
+            state.ignoreScrollFromMVCP = undefined;
+            state.ignoreScrollFromMVCPIgnored = false;
         },
         clearCaches,
         flashScrollIndicators: () => refScroller.current!.flashScrollIndicators(),
