@@ -200,10 +200,10 @@ const listKeys = new Set<string>(
         " onReady onViewableItemsChanged refreshing onRefresh showImmediately onLayout progressViewOffset renderItem refScrollView renderScrollComponent drawDistance dataKey experimental_adaptiveRender alwaysRender onFirstVisibleItemChanged onUserScroll contentContainerClassName data onMetricsChange onLoad extraData onScroll children useWindowScroll contentContainerStyle scrollElement synchronous clipItemOverflow onStickyHeaderChange snapToIndices contentInsetEndAdjustment dataSource"
     ).split(" "),
 );
-export function hostProps<P extends object>(props: P) {
+export function hostProps<P extends object>(props: P, omit?: ReadonlySet<string>) {
     const result: Record<string, unknown> = {};
     for (const key in props)
-        if (!listKeys.has(key) && !/^(List|Item|estimated|on(Start|End)Reached)|Internal$/.test(key))
+        if (!listKeys.has(key) && !omit?.has(key) && !/^(List|Item|estimated|on(Start|End)Reached)|Internal$/.test(key))
             result[key] = props[key];
     return result;
 }

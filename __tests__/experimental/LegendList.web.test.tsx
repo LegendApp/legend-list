@@ -1155,6 +1155,37 @@ test("the first row starts below a header's own padding", () => {
     }
 });
 
+test("changing onLayout preserves the observer and reports the next resize to the latest callback", () => {
+    const observer = installManualObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        getBoundingClientRect: () => ({}),
+        scrollTop: 0,
+    });
+    const content = mockListContent();
+    const calls: string[] = [];
+    const List = LegendList as unknown as React.ComponentType<Record<string, unknown>>;
+    const app = (name: string) => <List data={[1]} onLayout={() => calls.push(name)} renderItem={() => null} />;
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app("first"), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container") ? content : host,
+            });
+        });
+        calls.length = 0;
+        act(() => tree.update(app("second")));
+        expect(calls).toEqual([]);
+        host.clientHeight = 240;
+        observer.resize(host, 240);
+        expect(calls).toEqual(["second"]);
+    } finally {
+        act(() => tree?.unmount());
+        observer.restore();
+    }
+});
+
 test("a revealed list shows the rows at an offset the browser moved to as it hid", () => {
     const observer = installManualObserver();
     const clientRects = { visible: true };

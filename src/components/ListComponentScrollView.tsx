@@ -23,6 +23,7 @@ import {
     cancelNativeScrollToStart,
     hasNativeScrollToStart,
 } from "@/core/nativeScrollToStart";
+import { nativeOnly } from "@/experimental/domProps";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-types";
 import { StyleSheet } from "@/platform/StyleSheet";
@@ -116,62 +117,10 @@ interface ExtraPropsFromRN {
     testID?: string;
 }
 
-// React Native ScrollView/View props that have no DOM equivalent. Code shared with native often passes them,
-// and forwarding them to the div makes React warn about unknown DOM props.
-const NATIVE_ONLY_SCROLL_VIEW_PROPS = new Set([
-    "alwaysBounceHorizontal",
-    "alwaysBounceVertical",
-    "automaticallyAdjustContentInsets",
-    "automaticallyAdjustKeyboardInsets",
-    "automaticallyAdjustsScrollIndicatorInsets",
-    "bounces",
-    "bouncesZoom",
-    "canCancelContentTouches",
-    "centerContent",
-    "collapsable",
-    "contentInsetAdjustmentBehavior",
-    "decelerationRate",
-    "directionalLockEnabled",
-    "disableIntervalMomentum",
-    "disableScrollViewPanResponder",
-    "endFillColor",
-    "fadingEdgeLength",
-    "indicatorStyle",
-    "invertStickyHeaders",
-    "keyboardDismissMode",
-    "keyboardShouldPersistTaps",
-    "maximumZoomScale",
-    "minimumZoomScale",
-    "needsOffscreenAlphaCompositing",
-    "nestedScrollEnabled",
-    "onContentSizeChange",
-    "onScrollBeginDrag",
-    "onScrollEndDrag",
-    "onScrollToTop",
-    "overScrollMode",
-    "pagingEnabled",
-    "persistentScrollbar",
-    "pinchGestureEnabled",
-    "removeClippedSubviews",
-    "renderToHardwareTextureAndroid",
-    "scrollIndicatorInsets",
-    "scrollPerfTag",
-    "scrollToOverflowEnabled",
-    "scrollsToTop",
-    "shouldRasterizeIOS",
-    "snapToAlignment",
-    "snapToEnd",
-    "snapToInterval",
-    "snapToStart",
-    "StickyHeaderComponent",
-    "stickyHeaderHiddenOnScroll",
-    "zoomScale",
-]);
-
 function omitNativeOnlyProps(props: Record<string, unknown>): Record<string, unknown> {
     const domProps: Record<string, unknown> = {};
     for (const key in props) {
-        if (!NATIVE_ONLY_SCROLL_VIEW_PROPS.has(key)) {
+        if (!nativeOnly.has(key)) {
             domProps[key] = props[key];
         }
     }

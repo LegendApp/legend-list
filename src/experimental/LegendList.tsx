@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 
 import type { Controls } from "./Controls";
 import { timestamp } from "./clock";
+import { flat, nativeOnly } from "./domProps";
 import { abs, max, min } from "./math";
 import { Position, type PositionComponent } from "./Position.native";
 import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from "./reactHooks";
@@ -18,8 +19,9 @@ import {
     useScrollCallback,
     useViewport,
 } from "./useViewport";
-import { columnGap, type Frame, type Row, type Target } from "./Viewport";
-import { differs, normalizeProps, sameValues } from "./validation";
+import { useWebMeasurements } from "./useWebMeasurements";
+import { columnGap, type Row, type Target } from "./Viewport";
+import { normalizeProps, sameValues } from "./validation";
 import { scrollLookahead } from "./window";
 
 type Props<T> = ListProps<T> &
@@ -52,53 +54,6 @@ type ScrollHostProps = Record<string, unknown> & {
     style?: React.CSSProperties;
 };
 
-// React Native props without a DOM equivalent. React warns about each one that reaches a div, even when undefined.
-const nativeOnly = new Set(
-    "alwaysBounceHorizontal alwaysBounceVertical automaticallyAdjustContentInsets automaticallyAdjustKeyboardInsets automaticallyAdjustsScrollIndicatorInsets bounces bouncesZoom canCancelContentTouches centerContent collapsable contentInset contentInsetAdjustmentBehavior contentOffset decelerationRate directionalLockEnabled disableIntervalMomentum disableScrollViewPanResponder endFillColor fadingEdgeLength horizontal indicatorStyle invertStickyHeaders keyboardDismissMode keyboardShouldPersistTaps maximumZoomScale minimumZoomScale nativeID needsOffscreenAlphaCompositing nestedScrollEnabled onContentSizeChange onMomentumScrollBegin onMomentumScrollEnd onScrollBeginDrag onScrollEndDrag onScrollToTop overScrollMode pagingEnabled persistentScrollbar pinchGestureEnabled refreshControl removeClippedSubviews renderToHardwareTextureAndroid scrollEnabled scrollEventThrottle scrollIndicatorInsets scrollPerfTag scrollsToTop scrollToOverflowEnabled shouldRasterizeIOS showsHorizontalScrollIndicator showsVerticalScrollIndicator snapToAlignment snapToEnd snapToInterval snapToOffsets snapToStart StickyHeaderComponent stickyHeaderHiddenOnScroll testID zoomScale".split(
-        " ",
-    ),
-);
-
-// React Native wrappers pass style arrays. The references flatten them on web too.
-function merge(style: unknown): Record<string, unknown> | undefined {
-    return Array.isArray(style) ? Object.assign({}, ...style.map(merge)) : (style as Record<string, unknown>);
-}
-
-// CSS has no axis shorthands, and React only writes the properties that change, so a changed value for all four sides
-// would replace any side next to it. Write each side out instead. As in React Native, a side wins over its axis, the
-// CSS logical name wins over the native one, and both win over the value for all four sides.
-function flat(style: unknown): React.CSSProperties | undefined {
-    let result = merge(style);
-    for (const box of ["padding", "margin"]) {
-        const every = typeof result?.[box] === "number" ? result[box] : undefined;
-        if ((result?.[`${box}Horizontal`] ?? result?.[`${box}Vertical`] ?? every) == null) continue;
-        const { [box]: all, [`${box}Horizontal`]: x, [`${box}Vertical`]: y, ...rest } = result!;
-        // A CSS string such as "0 auto" stays whole, before the sides that override it.
-        const edges: Record<string, unknown> = typeof all === "string" ? { [box]: all } : {};
-        for (const [logical, value, ...sides] of [
-            ["Inline", x ?? every, "Left", "Right"],
-            ["Block", y ?? every, "Top", "Bottom"],
-        ] as const) {
-            if (value == null || rest[box + logical] != null) continue;
-            for (const side of sides) {
-                if (rest[box + side] != null) continue;
-                delete rest[box + side]; // An undefined side would replace the value below.
-                edges[box + side] = value;
-            }
-        }
-        result = { ...edges, ...rest };
-    }
-    return result;
-}
-
-// Pinned rows follow the window in a frame. In item order, screen readers read them in place
-// and React never moves a mounted row, which would drop a text selection inside it.
-function inOrder<T>(rows: Row<T>[]) {
-    return rows.some((row, i) => i && row.index < rows[i - 1].index)
-        ? [...rows].sort((a, b) => a.index - b.index)
-        : rows;
-}
-
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const content = flat(inputProps.contentContainerStyle);
     const { props } = useContentGap(normalizeProps(inputProps), content);
@@ -109,8 +64,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = useRef<HTMLDivElement>(null);
     const custom = props.renderScrollComponent;
     const placement = props.positionComponentInternal;
-    const header = useRef<HTMLDivElement>(null);
-    const footer = useRef<HTMLDivElement>(null);
     // Horizontal rows follow the direction of their scroller, which can belong to the page.
     const [reversed, setReversed] = useState(!!props.rtl);
     const rtl = h ? reversed : props.rtl;
@@ -212,6 +165,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
         return { current };
     }, [local]);
+    const layout = useViewport(
+        // The custom host receives refScrollView itself.
+        custom ? { ...props, refScrollView: undefined } : props,
+        ref,
+        write,
+        false,
+        scrollRef,
+        before,
+        after,
+        windowSize,
+        { minSize: h ? content?.minWidth : content?.minHeight },
+    );
     const {
         adjustment,
         cell,
@@ -225,25 +190,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         hostPosition,
         observe,
         publish,
-        resize,
         viewport: v,
         controls,
-        setHeader,
-        setFooter,
-        setSeparator,
         placeholder,
-    } = useViewport(
-        // The custom host receives refScrollView itself.
-        custom ? { ...props, refScrollView: undefined } : props,
-        ref,
-        write,
-        false,
-        scrollRef,
-        before,
-        after,
-        windowSize,
-        { minSize: h ? content?.minWidth : content?.minHeight },
-    );
+    } = layout;
     // Most mounted rows keep their distance from the middle one, so place rows from there.
     const origin = useRef(0);
     stream.place ??= (view, { rows, total }) => {
@@ -465,301 +415,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             },
         });
     }, [local, onScroll]);
-    const revision = () => v.inputs?.dataSource?.getRevision();
-    const [sizes] = useState(() => ({
-        cells: new Map<Element, Row<T> | null>(),
-        content: undefined as ResizeObserver | undefined,
-        // The layout size of each header, footer or separator when it was last measured.
-        extents: new WeakMap<Element, number>(),
-        flushing: false,
-        frame: undefined as Frame<T> | undefined,
-        hidden: false,
-        layout: undefined as typeof v.inputs | undefined,
-        measure(node: Element, size: number) {
-            const { horizontal } = controls.props;
-            this.extents.set(node, (node as HTMLElement)[horizontal ? "offsetWidth" : "offsetHeight"]);
-            if (node === header.current) setHeader(size);
-            else if (node === footer.current) setFooter(size);
-            else if (node === this.separator) setSeparator(size);
-        },
-        observer: undefined as ResizeObserver | undefined,
-        revision: undefined as number | undefined,
-        separator: null as Element | null,
-    }));
-    // Only hiding or unmounting the list runs this.
-    useLayoutEffect(
-        () => () => {
-            sizes.hidden = true;
-        },
-        [],
+    const { bind, ordered, header, footer } = useWebMeasurements(
+        layout,
+        props,
+        host,
+        layer,
+        owner,
+        useWindowScroll,
+        padding,
+        local,
+        scroll,
+        viewportSize,
     );
-    useLayoutEffect(() => {
-        if (!custom && props.scrollElement === null) return;
-        const node = host.current!;
-        const target = owner ?? node;
-        const measure = () => {
-            const cross = h ? node.clientHeight : node.clientWidth;
-            controls.fitCross(cross - padding);
-            resize(viewportSize(target), cross);
-            props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
-        };
-        measure();
-        // Rows have no padding of their own. The header, footer and separator can.
-        const extent = (entry: ResizeObserverEntry, row: unknown) =>
-            (!row && entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"]) || entry.contentRect[axis];
-        const receive = (entries: ResizeObserverEntry[]) => {
-            let revealed = false;
-            // Scrolling or an animation can advance before every observer delivery. The mounted
-            // rows still describe the same content while the inputs and revision are unchanged.
-            const current = v.frame;
-            const stale = sizes.frame !== current && (sizes.layout !== v.inputs || sizes.revision !== revision());
-            const measurements: [Row<T>, number][] = [];
-            for (const entry of entries) {
-                const row = sizes.cells.get(entry.target);
-                const size = entry.contentRect[axis];
-                // A hidden host would also invalidate every cached row by reporting a zero cross size.
-                if (size === 0 && !entry.target.getClientRects().length) continue;
-                if (row) {
-                    if (stale) {
-                        // Reobserve after commit. This notification belongs to the old DOM.
-                        observer.unobserve(entry.target);
-                        sizes.cells.delete(entry.target);
-                    } else if (!row.fixed) measurements.push([row, size]);
-                    controls.growCross(entry.contentRect[h ? "height" : "width"]);
-                } else if (entry.target === node || entry.target === owner) {
-                    measure();
-                    revealed = sizes.hidden;
-                    sizes.hidden = false;
-                } else sizes.measure(entry.target, extent(entry, row));
-            }
-            controls.measureRows(current, measurements);
-            // React removes the scroll listener while Suspense or Activity hides the list, so it can miss the last
-            // offset. This runs before paint, once the list has a layout box again. A shared owner has its own check.
-            if (!revealed || owner || controls.moving) return;
-            const offset = local();
-            if (offset !== v.scroll && abs(offset - hostPosition.offset) >= 0.5) flushSync(() => observe(offset));
-        };
-        // React commits an update from this callback after the paint. Until then, a row or header that
-        // changed size would overlap its neighbors and leave the end. So would a new row that starts
-        // above the screen and is taller than its estimate.
-        const resized = (entries: ResizeObserverEntry[]) => {
-            const latest = controls.props;
-            let changed = false;
-            let change = 0;
-            for (const entry of entries) {
-                const row = sizes.cells.get(entry.target);
-                const next = extent(entry, row);
-                const top = entry.target === header.current;
-                const bottom =
-                    entry.target === footer.current && (latest.maintainScrollAtEnd || latest.alignItemsAtEnd);
-                if (top || bottom ? !next : !row || row.fixed) continue;
-                const size = top ? v.inputs?.header : bottom ? v.inputs?.footer : v.geometry.known(row!.index);
-                if (size !== undefined) {
-                    change += next - size;
-                    changed ||= abs(size - next) > 0.5;
-                } else if (row && row.index <= v.start)
-                    changed ||= v.geometry.offset(row.index) + next > v.scroll - v.leading + 0.5;
-            }
-            // A host sized by its content would resize here too. The browser reports that as a loop error.
-            const { height, slack } = v;
-            const { total } = v.frame;
-            const elastic =
-                owner || (total > height - 1 && (slack ? change > slack : min(total, total + change) < height + 1));
-            return changed && !elastic;
-        };
-        const observer = new ResizeObserver((entries) => {
-            if (!resized(entries)) return receive(entries);
-            // React also commits other pending updates here. Read every row in that commit, and observe
-            // again in the next frame, because the browser reports a second resize here as a loop error.
-            const { clientHeight, clientWidth } = node;
-            sizes.flushing = true;
-            try {
-                flushSync(() => receive(entries));
-            } finally {
-                sizes.flushing = false;
-            }
-            // After an error, observing again would report the same size and fail on every frame.
-            const live = sizes.observer;
-            const held = [...sizes.cells.keys()];
-            if (live !== observer || node.clientHeight !== clientHeight || node.clientWidth !== clientWidth)
-                held.push(node);
-            for (const el of held) live?.unobserve(el);
-            sizes.content?.disconnect();
-            requestAnimationFrame(() => {
-                for (const el of held)
-                    if (el === host.current || sizes.cells.has(el))
-                        sizes.observer?.observe(el, sizes.cells.get(el) === null ? { box: "border-box" } : undefined);
-                if (layer.current) sizes.content?.observe(layer.current, { box: "border-box" });
-            });
-        });
-        sizes.observer = observer;
-        observer.observe(node);
-        if (owner) observer.observe(owner);
-        const scroller = useWindowScroll ? window : target;
-        scroller.addEventListener("scrollend", controls.events.prepare);
-        if (useWindowScroll) window.addEventListener("resize", measure);
-        return () => {
-            observer.disconnect();
-            sizes.observer = undefined;
-            sizes.cells.clear();
-            scroller.removeEventListener("scrollend", controls.events.prepare);
-            if (useWindowScroll) window.removeEventListener("resize", measure);
-        };
-    }, [local, padding, props.onLayout, props.scrollElement, !custom]);
-    useLayoutEffect(() => {
-        if (!owner) return;
-        const update = () => {
-            if (node.getClientRects().length) scroll();
-        };
-        const node = host.current!;
-        const observer = new ResizeObserver(update);
-        // An earlier sibling can move the list without resizing its scroll owner.
-        for (let el: Element | null = node; el && el !== owner; el = el.parentElement) {
-            observer.observe(el);
-            for (let sibling = el.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
-                observer.observe(sibling);
-        }
-        return () => observer.disconnect();
-    }, [scroll]);
-
-    // The DOM has no content size event. A custom host receives the callback and reports for itself.
-    const { onContentSizeChange } = props;
-    const contentSize = useRef<{ height?: number; width?: number; report: typeof onContentSizeChange }>({
-        report: undefined,
-    }).current;
-    useLayoutEffect(() => {
-        contentSize.report = onContentSizeChange;
-    });
-    const reportsSize = !custom && !!onContentSizeChange;
-    useLayoutEffect(() => {
-        if (!reportsSize) return;
-        const node = layer.current!;
-        const observer = new ResizeObserver(() => {
-            // A hidden list has no size to report.
-            if (!node.getClientRects().length) return;
-            const { offsetHeight: height, offsetWidth: width } = node;
-            if (height === contentSize.height && width === contentSize.width) return;
-            contentSize.height = height;
-            contentSize.width = width;
-            contentSize.report?.(width, height);
-        });
-        sizes.content = observer;
-        observer.observe(node, { box: "border-box" });
-        return () => {
-            observer.disconnect();
-            sizes.content = undefined;
-        };
-    }, [reportsSize]);
-
-    // Custom hosts may consume onScroll themselves, so read the DOM event directly.
-    // An earlier listener can render a new onScroll during the event. Replacing this listener
-    // then would drop the event, so keep it and read the latest callback.
-    const listening = useRef<{ call: () => void; stop: () => void; target: EventTarget }>(undefined);
-    useLayoutEffect(() => {
-        const target = useWindowScroll ? window : (owner ?? host.current!);
-        const last = listening.current;
-        if (last?.target === target) {
-            last.call = scroll;
-            return;
-        }
-        last?.stop();
-        const listener = () => next.call();
-        const next = { call: scroll, stop: () => target.removeEventListener("scroll", listener), target };
-        target.addEventListener("scroll", listener);
-        listening.current = next;
-    });
-    useLayoutEffect(
-        () => () => {
-            listening.current?.stop();
-            listening.current = undefined;
-        },
-        [],
-    );
-
-    // Read layout pixels even under transformed ancestors. Hidden nodes have no layout box.
-    function readRow(batch: [Row<T>, number][], row: Row<T>) {
-        const node = v.elements.get(row.index) as Element | undefined;
-        if (!row.fixed && node?.getClientRects().length)
-            batch.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
-    }
-    useLayoutEffect(() => {
-        controls.readRow = readRow;
-        return () => {
-            controls.cancelMeasure?.();
-            controls.readRow = undefined;
-        };
-    }, [axis]);
-
-    const bind = (shown: Frame<T>) => {
-        const { observer, cells: previous } = sizes;
-        if (!observer) return;
-        const cells = new Map<Element, Row<T> | null>();
-        const children = layer.current!.firstElementChild!.firstElementChild!.firstElementChild!.children;
-        v.elements.clear();
-        // Bind measurements in committed DOM order, even if a newer frame has been requested.
-        const ordered = slots ? [...shown.rows].sort((a, b) => a.slot - b.slot) : inOrder(shown.rows);
-        ordered.forEach((row, i) => {
-            const child = children[i];
-            if (!child) return;
-            v.elements.set(row.index, child);
-            if (!row.fixed || controls.inferCross) cells.set(child, row);
-        });
-        // The first row's separator follows its content in the row element.
-        const first = shown.rows[0];
-        const leading = Separator && first && !first.lastRow && (v.elements.get(first.index) as Element);
-        sizes.separator = leading ? leading.lastElementChild : null;
-        // The observer would report a new header or footer size after this commit scrolls to the end.
-        const remeasure = sizes.flushing || (v.followingEnd && sizes.layout !== v.inputs);
-        for (const node of [header.current, footer.current, sizes.separator]) {
-            if (!node) continue;
-            cells.set(node, null);
-            const known = previous.has(node);
-            if (known && !remeasure) continue;
-            const layout = (node as HTMLElement)[h ? "offsetWidth" : "offsetHeight"];
-            // The observer reports the exact size. Reading an unchanged node again could undo that.
-            if (known && sizes.extents.get(node) === layout) continue;
-            // The rectangle keeps fractions, but a transform on an ancestor scales it.
-            const size = node.getBoundingClientRect()[axis];
-            sizes.measure(node, abs(size - layout) >= 1 ? layout : size);
-        }
-        // A recycled element can keep the same dimensions while representing a new, unmeasured item.
-        for (const [node, row] of previous) {
-            const next = cells.get(node);
-            if (next === undefined || next?.key !== row?.key || (next && v.geometry.needsSize(next))) {
-                observer.unobserve(node);
-                previous.delete(node);
-            }
-        }
-        // A live resize can invalidate the next observer delivery before the cards measure.
-        const reflow =
-            sizes.flushing || (v.inputs?.layoutInternal && differs(sizes.layout, v.inputs, ["cross", "numColumns"]));
-        const fresh: Row<T>[] = [];
-        for (const [node, row] of cells) {
-            // The header, footer and separator can have their own padding.
-            if (!previous.has(node)) observer.observe(node, row ? undefined : { box: "border-box" });
-            else if (!reflow) continue;
-            if (row) fresh.push(row);
-        }
-        sizes.cells = cells;
-        sizes.frame = shown;
-        sizes.layout = v.frame === shown ? v.inputs : undefined;
-        sizes.revision = revision();
-        // Size new rows the next paint can show. ResizeObserver's update would commit after it.
-        if (sizes.layout) {
-            const measurements: [Row<T>, number][] = [];
-            if (
-                reflow ||
-                v.fling ||
-                controls.webAnimating ||
-                v.browserMotion ||
-                (props.maintainScrollAtEnd && v.followingEnd) ||
-                v.needsRows()
-            )
-                for (const row of fresh) readRow(measurements, row);
-            controls.measureRows(shown, measurements);
-        }
-    };
-    useLayoutEffect(() => bind(frame));
     const hidden = !outside && !custom && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
     useInsertionEffect(() => {
@@ -769,9 +436,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         style.textContent = `.${indicator}::-webkit-scrollbar:${h ? "horizontal" : "vertical"}{display:none}`;
         document.head.appendChild(style);
     }, [indicator]);
-    const attributes = hostProps(props);
-    // A custom host can be a React Native scroll view, so only the list's own div drops these.
-    if (!custom) for (const name in attributes) if (nativeOnly.has(name)) delete attributes[name];
+    const attributes = hostProps(props, custom ? undefined : nativeOnly);
     const position = (offset: number): React.CSSProperties => ({
         position: "absolute",
         [start]: offset,
@@ -992,7 +657,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                     slots ? (
                                         <Pool render={renderRow} slots={slots} />
                                     ) : (
-                                        inOrder(shown.rows).map((row) => (
+                                        ordered(shown.rows).map((row) => (
                                             <Line
                                                 key={row.key}
                                                 render={renderRow}
