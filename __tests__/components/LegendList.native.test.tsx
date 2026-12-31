@@ -2,6 +2,7 @@ import * as React from "react";
 import {
     AccessibilityInfo,
     Dimensions,
+    I18nManager,
     PixelRatio,
     Platform,
     RefreshControl,
@@ -6344,18 +6345,139 @@ test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
             );
         act(() => clock.advance(48));
         if (count === 20) {
+            // React Native's first layout moves an RTL host to its right edge, which is index zero.
+            // Nothing needs to be sent. The list waits for that report.
             expect(opacities()).toContain(0);
-            // At density 2.5 a one-point nudge can round to less than the reveal tolerance.
-            scroll(Math.round(writes.at(-1)! * 2.5) / 2.5);
-            expect(opacities()).toContain(0);
-            act(() => clock.advance(16));
-            expect(writes.at(-1)).toBe(700);
             scroll(700);
         }
+        // Three rows fit in the viewport, so the host can't move and the list sends offset 0 as before.
+        expect(writes).toEqual(count === 20 ? [] : [0]);
         expect(opacities()).not.toContain(0);
     } finally {
         act(() => tree?.unmount());
         clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+// A wide Android RTL host for the opening tests: 20 rows of 50 in a 300 viewport, so native 700 is index zero.
+function openAndroidRtl(props: Partial<React.ComponentProps<typeof LegendList<number>>>) {
+    const writes: number[] = [];
+    let surface!: ScrollViewProps;
+    let tree!: ReactTestRenderer;
+    const Host = React.forwardRef((next: ScrollViewProps, ref) => {
+        surface = next;
+        React.useImperativeHandle(ref, () => ({
+            measure: (read: (x: number, y: number, width: number, height: number) => void) => read(0, 0, 300, 300),
+            scrollTo: ({ x }: { x: number }) => writes.push(x),
+        }));
+        return <View>{next.children}</View>;
+    });
+    act(() => {
+        tree = TestRenderer.create(
+            <LegendList
+                data={Array.from({ length: 20 }, (_, i) => i)}
+                estimatedItemSize={50}
+                getFixedItemSize={() => 50}
+                horizontal
+                keyExtractor={String}
+                renderItem={() => null}
+                renderScrollComponent={(next) => <Host {...next} />}
+                rtl
+                {...props}
+            />,
+        );
+    });
+    return {
+        opacities: () =>
+            tree.root
+                .findAll((node) => node.type === View && node.props.style?.opacity !== undefined)
+                .map((node) => node.props.style.opacity),
+        scroll: (x: number, width = 1000) =>
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x, y: 0 },
+                        contentSize: { height: 300, width },
+                        layoutMeasurement: { height: 300, width: 300 },
+                    },
+                } as any),
+            ),
+        tree: () => tree,
+        writes,
+    };
+}
+
+test("opens Android RTL at an index with one scroll after the first native report, however late it comes", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let time = 0;
+    const now = spyOn(performance, "now").mockImplementation(() => time);
+    const list = openAndroidRtl({ initialScrollIndex: 10 });
+    try {
+        act(() => clock.advance(16));
+        // Slow rows keep JS busy, so no frame runs for 2 s. A command sent before the content lays out is lost,
+        // so nothing is sent yet.
+        time += 2000;
+        expect(list.writes).toEqual([]);
+        expect(list.opacities()).toContain(0);
+        // The first layout moved the host to its right edge (native 700, index zero).
+        list.scroll(700);
+        // Logical 500 is native 1000 - 300 - 500.
+        expect(list.writes).toEqual([200]);
+        expect(list.opacities()).toContain(0);
+        list.scroll(200);
+        expect(list.opacities()).not.toContain(0);
+        expect(list.writes).toEqual([200]);
+    } finally {
+        act(() => list.tree().unmount());
+        now.mockRestore();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("falls back to sending the Android RTL opening when no native report comes", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now);
+    const list = openAndroidRtl({ initialScrollIndex: 10 });
+    try {
+        // Frames run, so JS is free, but native never reports. After 30 frames the list sends once.
+        act(() => clock.advance(29 * 16));
+        expect(list.writes).toEqual([]);
+        act(() => clock.advance(16));
+        expect(list.writes).toEqual([200]);
+        expect(list.opacities()).toContain(0);
+        // A list whose native view never confirms is still revealed 450 ms later.
+        act(() => clock.advance(500));
+        expect(list.opacities()).not.toContain(0);
+    } finally {
+        act(() => list.tree().unmount());
+        now.mockRestore();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("opens a short Android RTL list in a right-to-left app without waiting for a native report", () => {
+    const system = Platform.OS;
+    const { isRTL } = I18nManager;
+    Object.assign(Platform, { OS: "android" });
+    I18nManager.isRTL = true;
+    const clock = installFakeClock();
+    // Measured rows that fit in the viewport: the host can't move, so native never reports.
+    const list = openAndroidRtl({ data: [0, 1, 2], getFixedItemSize: undefined, initialScrollIndex: 0 });
+    try {
+        act(() => clock.advance(48));
+        expect(list.opacities()).not.toContain(0);
+        expect(list.writes).toEqual([0]);
+    } finally {
+        act(() => list.tree().unmount());
+        clock.restore();
+        I18nManager.isRTL = isRTL;
         Object.assign(Platform, { OS: system });
     }
 });
