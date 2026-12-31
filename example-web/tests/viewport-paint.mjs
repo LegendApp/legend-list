@@ -38,6 +38,11 @@ const { outputFiles } = await esbuild.build({
                     anchoredEndSpace={{ anchorIndex: 9 }} rtl={name === "space rtl"} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
                     style={{ boxSizing: "border-box", display: "flex", flexDirection: horizontal ? "row" : "column", height: 400, padding: 20, width: 600 }} /></div>);
             }
+            if (name.startsWith("padding")) {
+                const horizontal = name.endsWith("horizontal");
+                window.pad = (props) => flushSync(() => root.render(<LegendList {...shared} {...props} key={name} ref={ref} data={rows(props.empty ? 0 : 20, () => 100)} estimatedItemSize={100} horizontal={horizontal} ListEmptyComponent={<i>empty</i>}
+                    renderItem={({ item }) => <div data-row={item.id} style={{ height: 100, width: 100 }} />} style={{ height: 400, width: 400, ...props.style }} />));
+            }
             if (name.startsWith("direction")) {
                 const [, page, prop, owner] = name.split(" ");
                 // The window follows the body. The other direction on the root element must not matter.
@@ -485,6 +490,61 @@ await check("a list hears scrolls after its custom host remounts", async (page) 
     });
     assert.deepEqual(scroll, [3000, true]);
 });
+for (const axis of ["vertical", "horizontal"]) {
+    await check(`content padding from a class or a CSS length moves the rows and the end (${axis})`, async (page) => {
+        await page.addStyleTag({ content: ".pad { padding: 16px 16px 30px 30px } .pad.right { padding: 30px 30px 16px 16px }" });
+        const horizontal = axis === "horizontal";
+        // Reads the committed DOM, so rows that move a frame later fail.
+        const measure = (props) =>
+            page.evaluate(
+                ([props, horizontal]) => {
+                    pad(props);
+                    const node = ref.current.getScrollableNode();
+                    const near = horizontal ? "left" : "top";
+                    const row = document.querySelector("[data-row='0']").getBoundingClientRect()[near];
+                    return [
+                        row - node.getBoundingClientRect()[near],
+                        horizontal ? node.scrollWidth : node.scrollHeight,
+                        ref.current.getState().contentLength,
+                    ];
+                },
+                [props, horizontal],
+            );
+        await page.evaluate((name) => render(name), `padding ${axis}`);
+        const end = horizontal ? "paddingRight" : "paddingBottom";
+        const start = horizontal ? "paddingLeft" : "paddingTop";
+        const logical = horizontal ? "paddingInlineEnd" : "paddingBlockEnd";
+        const expected = (before, after) => [before, before + 2000 + after, before + 2000 + after];
+        assert.deepEqual(await measure({ contentContainerStyle: { padding: 16 } }), expected(16, 16));
+        // React writes only the styles that change, and a new padding must not bring back the side the list applies.
+        for (const size of [16, 24])
+            assert.deepEqual(await measure({ contentContainerStyle: { padding: `${size}px` } }), expected(size, size));
+        assert.deepEqual(await measure({ contentContainerStyle: { [end]: "1rem", [start]: "calc(1rem + 4px)" } }), expected(20, 16));
+        for (const size of [16, 24])
+            assert.deepEqual(await measure({ contentContainerStyle: { [logical]: size } }), expected(0, size));
+        const className = horizontal ? "pad right" : "pad";
+        assert.deepEqual(await measure({ contentContainerClassName: className }), expected(16, 30));
+        assert.deepEqual(
+            await measure({ contentContainerClassName: className, contentContainerStyle: { [start]: 5 } }),
+            expected(5, 30),
+        );
+        assert.deepEqual(await measure({}), expected(0, 0));
+        assert.deepEqual(await measure({ contentContainerStyle: { [start]: "10%" } }), expected(40, 0));
+        // CSS applies the padding of an empty list.
+        const sides = (empty) =>
+            page.evaluate(
+                ([empty, start]) => {
+                    pad({ contentContainerStyle: { padding: "16px" }, empty });
+                    return getComputedStyle(document.querySelector(".legend-list-content-container"))[start];
+                },
+                [empty, start],
+            );
+        assert.deepEqual([await sides(false), await sides(true), await sides(false)], ["0px", "16px", "0px"]);
+        await measure({ contentContainerStyle: { [start]: "10%" }, style: { width: 600 } });
+        await settle(page);
+        assert.equal(await page.evaluate(() => ref.current.getState().contentLength), 2060);
+    });
+}
 await check("pinned rows keep item order in the document", async (page) => {
     await page.evaluate(() => render("pinned"));
     await settle(page);

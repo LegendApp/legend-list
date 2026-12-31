@@ -1104,6 +1104,67 @@ test("content padding along the scroll axis stays with the list when it changes"
     }
 });
 
+test("content padding that only the browser can resolve counts along the scroll axis", () => {
+    const restore = installObserver();
+    const computed = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+    const host = Object.assign(new EventTarget(), { clientHeight: 200, scrollTop: 0 });
+    const content = Object.assign(mockListContent(), { getClientRects: () => [{}] });
+    const style: Record<string, string> = { cssText: "padding-top: 0px" };
+    content.style = style;
+    const applied: (string | undefined)[] = [];
+    Object.defineProperty(globalThis, "getComputedStyle", {
+        configurable: true,
+        value: () => {
+            applied.push(style.paddingTop);
+            return { paddingBottom: "30px", paddingLeft: "8px", paddingRight: "8px", paddingTop: "16px" };
+        },
+    });
+    const ref = React.createRef<Handle>();
+    const list = (props: Record<string, unknown>) => (
+        <LegendList
+            data={[1, 2, 3]}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            {...props}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ contentContainerStyle: { paddingTop: 20 } }), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container") ? content : host,
+            });
+        });
+        // A number needs no help from the browser.
+        expect(applied).toEqual([]);
+        expect(ref.current!.getState().contentLength).toBe(20 + 150);
+        for (const props of [
+            { contentContainerClassName: "p" },
+            { contentContainerStyle: { paddingTop: "1rem" } },
+            { contentContainerStyle: { paddingBlockEnd: 30 } },
+        ]) {
+            applied.length = 0;
+            act(() => tree.update(list(props)));
+            expect(applied.length).toBeGreaterThan(0);
+            expect(ref.current!.getState().contentLength).toBe(16 + 150 + 30);
+            // The zeros along the scroll axis come back after the read.
+            expect(style.cssText).toBe("padding-top: 0px");
+        }
+        act(() => tree.update(list({ contentContainerStyle: { paddingTop: "1rem" } })));
+        expect(applied.at(-1)).toBe("1rem");
+        act(() => tree.update(list({})));
+        expect(ref.current!.getState().contentLength).toBe(150);
+    } finally {
+        act(() => tree?.unmount());
+        if (computed) Object.defineProperty(globalThis, "getComputedStyle", computed);
+        else Reflect.deleteProperty(globalThis, "getComputedStyle");
+        restore();
+    }
+});
+
 test("the first row starts below a header's own padding", () => {
     const observer = installManualObserver();
     const node = () => ({
