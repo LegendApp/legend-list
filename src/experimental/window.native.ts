@@ -50,10 +50,13 @@ export function nativeOffset<T>(controls: Controls<T>, value: number, width = co
 }
 
 export function scrollTo<T>(controls: Controls<T>, offset: number, animated = false, width?: number) {
-    controls.host?.current?.scrollTo({
-        [controls.props.horizontal ? "x" : "y"]: nativeOffset(controls, offset, width),
-        animated,
-    });
+    const to = nativeOffset(controls, offset, width);
+    const time = timestamp();
+    // Fabric reports a momentum end for every instant write on iOS. Only the caller's own scrolls should pass it on.
+    if (animated || controls.moving) controls.corrections = undefined;
+    else if (controls.corrections && time < controls.corrections.expires) controls.corrections.offsets.push(to);
+    else controls.corrections = { expires: time + 1000, offsets: [to] };
+    controls.host?.current?.scrollTo({ [controls.props.horizontal ? "x" : "y"]: to, animated });
 }
 
 export type WindowUpdate =

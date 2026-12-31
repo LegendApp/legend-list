@@ -373,10 +373,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (ReactNative.StyleSheet.flatten(style) as ViewStyle | undefined)?.position === "absolute";
     const headerOverlay = isOverlay(props.ListHeaderComponentStyle);
     const footerOverlay = isOverlay(props.ListFooterComponentStyle);
-    // Fabric reports momentum end for instant corrections as well as gestures.
     const [receipt] = useState<{
         awaiting?: boolean;
-        correction?: number;
         momentum?: boolean;
         resized?: { expires: number; offset: number };
         timestamp?: number;
@@ -388,9 +386,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (reservation?.pending) return expectOffset(owner, offset);
         if (ios && !owner.active) owner.view.held?.receipts?.record(hostPosition.offset);
         receipt.awaiting = true;
-        // Measurement can move the anchor again after UIKit has ended deceleration.
-        receipt.correction =
-            !owner.moving && (owner.active || owner.view.frame.correction === offset) ? offset : undefined;
         if (owner.motion?.write) return owner.motion.write(offset);
         if (host.current) expectOffset(owner, offset);
         scrollTo(owner, offset);
@@ -1231,6 +1226,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onMomentumScrollBegin: (event) => {
             receipt.momentum = true;
+            controls.corrections = undefined;
             motion.momentum();
             props.onMomentumScrollBegin?.(event);
         },
@@ -1238,10 +1234,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const value = finish(event, viewport.deferred || suppress);
             motion.settle(value);
             sticky?.settle?.();
-            const own = !receipt.momentum && abs(value! - receipt.correction!) <= epsilon;
+            const raw = event?.nativeEvent?.contentOffset?.[coordinate] as number;
+            const { corrections } = controls;
+            const own =
+                !receipt.momentum &&
+                corrections &&
+                now() < corrections.expires &&
+                corrections.offsets.some((offset) => abs(offset - raw) <= epsilon);
             receipt.momentum = false;
-            if (own) receipt.correction = undefined;
-            else props.onMomentumScrollEnd?.(event);
+            if (!own) props.onMomentumScrollEnd?.(event);
         },
         onScroll: suppress
             ? undefined
@@ -1313,7 +1314,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   onScroll?.(event);
               },
         onScrollBeginDrag: (event) => {
-            receipt.correction = undefined;
+            controls.corrections = undefined;
             checkAnchor();
             viewport.nativeSize = event?.nativeEvent?.contentSize?.[axis] ?? viewport.nativeSize;
             motion.drag();

@@ -96,6 +96,8 @@ export class Controls<T> {
         follow?(): void;
     };
     observeScroll?: (offset: number) => void;
+    // Native offsets that the list wrote on its own. See scrollTo in window.native.
+    corrections?: { expires: number; offsets: number[] };
     // Native seeks wait for this offset. See nativeMotion.
     awaitingOffset?: number;
     private timeout?: ReturnType<typeof setTimeout>;

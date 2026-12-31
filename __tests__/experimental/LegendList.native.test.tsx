@@ -2708,6 +2708,50 @@ test.each([true, false])(
     },
 );
 
+test("forwards momentum ends of gestures and requested scrolls, but not of the list's own writes", async () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const ends: number[] = [];
+    const list = motionList({
+        getFixedItemSize: undefined,
+        onMomentumScrollEnd: (e) => ends.push(e.nativeEvent.contentOffset.y),
+    });
+    // Fabric reports a momentum end for every instant write.
+    const report = () => {
+        for (const y of list.writes.splice(0)) {
+            list.scroll(y);
+            list.run("onMomentumScrollEnd", y);
+        }
+    };
+    try {
+        report();
+        ends.length = 0;
+        list.grow(6);
+        list.extent(1300);
+        for (let i = 0; i < 30; i++) act(() => clock.tick());
+        expect(list.writes).toContain(1000);
+        report();
+        expect(ends).toEqual([]);
+
+        act(() => void list.ref.current!.scrollToOffset({ animated: false, offset: 400 }));
+        report();
+        expect(ends).toEqual([400]);
+        // A scroll that the system animates, such as VoiceOver paging, has no beginning.
+        list.run("onMomentumScrollEnd", 700);
+        expect(ends).toEqual([400, 700]);
+        // A gesture can stop where the list wrote before.
+        list.run("onScrollBeginDrag", 700);
+        list.run("onMomentumScrollBegin", 900);
+        list.run("onMomentumScrollEnd", 1000);
+        expect(ends).toEqual([400, 700, 1000]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("forwards only native Android momentum events, including on interruption", async () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
