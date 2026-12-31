@@ -34,8 +34,8 @@ export function calculateOffsetWithOffsetPosition(
         const count = getDataLength(state);
         if (!count) return offset;
         const estimate = state.props.estimatedItemSize ?? 0;
-        const size =
-            index < 0 || index >= count ? estimate : (getLayoutSize(ctx, index) ?? estimate) - ctx.scrollAxisGap;
+        const layoutSize = index < 0 || index >= count ? undefined : getLayoutSize(ctx, index);
+        const size = layoutSize !== undefined ? layoutSize - ctx.scrollAxisGap : estimate;
         const space = state.scrollLength - leading - getContentInsetEnd(ctx) - Math.max(0, size);
         offset += getViewPositionOffset(space, viewPosition, viewPositionFallback);
     }
