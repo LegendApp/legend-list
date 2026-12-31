@@ -20,6 +20,7 @@ import { getItemSize } from "@/utils/getItemSize";
 import { getStylePaddingEnd, peekLogicalHorizontalOffset } from "@/utils/rtl";
 
 const DEFAULT_BOOTSTRAP_REVEAL_EPSILON = 1;
+const SUBPIXEL_SIZE_EPSILON = 1;
 const DEFAULT_BOOTSTRAP_REVEAL_MAX_FRAMES = 8;
 const DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES = 24;
 const BOOTSTRAP_REVEAL_ABORT_WARNING =
@@ -613,11 +614,17 @@ export function handleBootstrapInitialScrollFooterLayout(
             preserveForFooterLayout: !!initialScroll.preserveForFooterLayout,
             stylePaddingEnd,
         });
+        /*
+         * onLayout reports pixel-snapped sizes, so a footer that is not a whole
+         * number of physical pixels alternates between two values from one
+         * layout to the next. Treating that as a change would restart bootstrap
+         * on every layout.
+         */
         const didTargetChange =
             initialScroll.index !== updatedInitialScroll.index ||
             initialScroll.viewPosition !== updatedInitialScroll.viewPosition ||
             initialScroll.viewPositionFallback !== updatedInitialScroll.viewPositionFallback ||
-            initialScroll.viewOffset !== updatedInitialScroll.viewOffset;
+            Math.abs((initialScroll.viewOffset ?? 0) - (updatedInitialScroll.viewOffset ?? 0)) >= SUBPIXEL_SIZE_EPSILON;
 
         if (isFinalInitialScroll) {
             // The final request may have been clamped before the footer committed.
