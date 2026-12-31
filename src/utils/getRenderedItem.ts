@@ -25,7 +25,7 @@ export function getRenderedItem(
     const data = useAssignedGeneration ? metadata.data : currentData;
     const index = metadata?.itemIndex ?? indexByKey.get(key);
 
-    if (index === undefined) {
+    if (index === undefined || (useAssignedGeneration && !indexByKey.has(key))) {
         return null;
     }
 
