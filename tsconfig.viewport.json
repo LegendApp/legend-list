@@ -1,13 +1,4 @@
 {
     "extends": "./tsconfig.type-tests.json",
-    "compilerOptions": {
-        "paths": {
-            "@/*": ["./src/*"],
-            "@legendapp/list/react": ["./src/react"],
-            "@legendapp/list/react-native": ["./src/react-native"],
-            "@legendapp/list/section-list": ["./src/section-list"],
-            "@legendapp/list/*": ["./src/integrations/*"]
-        }
-    },
     "include": ["__tests__/types/public*.types.tsx", "__tests__/viewport/collection.types.tsx", "benchmarks/independent/*.tsx", "benchmarks/independent/android/fixture.tsx"]
 }

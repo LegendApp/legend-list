@@ -44,17 +44,12 @@ function measurePackage(path) {
 // Isolated imports overlap. They show which responsibilities pull in the rest of the list.
 function measureSource() {
     const roots = {
-        "components/ContainerSlot": "ContainerSlot",
-        "components/LegendList": "LegendList",
-        "core/calculateItemsInView": "calculateItemsInView",
-        "core/doScrollTo": "doScrollTo",
-        "core/layoutStoreLifecycle": "reconcileLayoutStoreDataChange",
-        "core/PrefixLayoutStore": "PrefixLayoutStore",
-        "core/RowLayoutStore": "RowLayoutStore",
-        "core/scrollRequestTracker": "getScrollRequestTracker",
-        "core/scrollTo": "scrollTo",
-        "core/updateItemSizes": "updateItemSizes",
-        "core/viewability": "updateViewableItems",
+        "viewport/LegendList": "LegendList",
+        "viewport/Controls": "Controls",
+        "viewport/Events": "Events",
+        "viewport/Geometry": "Geometry",
+        "viewport/slots": "Slots",
+        "viewport/Viewport": "Viewport",
     };
     const rows = Object.entries(roots).map(([file, name]) => {
         const contents = `export { ${name} } from "./src/${file}"`;

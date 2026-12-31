@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Platform, StyleSheet, View } from "react-native";
 
+import type { LegendListRef } from "@legendapp/list/react-native";
 import { LegendList } from "@/react-native";
-import type { LegendListRef } from "@/viewport/types";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer from "../helpers/testRenderer";

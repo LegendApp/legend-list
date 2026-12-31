@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defineConfig, type Options } from "tsup";
 import { checkGraph } from "./example-web/tests/viewport-bundle.mjs";
 import { viewportProperties, mangleCache } from "./scripts/privateProperties";
@@ -24,27 +23,6 @@ function guard(native: boolean): NonNullable<Options["esbuildPlugins"]>[number] 
             });
         },
     };
-}
-
-// esbuild's define cannot replace properties of an imported binding. Specialize
-// only our platform facade, leaving React Native's runtime OS untouched.
-function specializePlatform(web: boolean): Options["esbuildPlugins"] {
-    return [
-        {
-            name: "legend-platform",
-            setup(build) {
-                build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
-                    const source = await readFile(path, "utf8");
-                    if (!source.includes('from "@/platform/Platform"')) return;
-                    const contents = source.replace(/\bPlatform\.isWeb\b/g, String(web));
-                    return {
-                        contents: web ? contents.replace(/\bPlatform\.OS\b/g, '"web"') : contents,
-                        loader: path.endsWith(".tsx") ? "tsx" : "ts",
-                    };
-                });
-            },
-        },
-    ];
 }
 
 const external = [
@@ -101,7 +79,7 @@ export default defineConfig([
                 Object.assign(options, viewportProperties);
                 options.mangleCache = { ...mangleCache };
             },
-            esbuildPlugins: [...specializePlatform(true)!, guard(false)],
+            esbuildPlugins: [guard(false)],
             external,
             format: ["cjs", "esm"],
             silent: true,
@@ -119,7 +97,7 @@ export default defineConfig([
             options.mangleCache = { ...mangleCache };
             options.resolveExtensions = [".native.tsx", ".native.ts", ".tsx", ".ts", ".json"];
         },
-        esbuildPlugins: [...specializePlatform(false)!, guard(true)],
+        esbuildPlugins: [guard(true)],
         external,
         format: ["cjs", "esm"],
         silent: true,
