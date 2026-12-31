@@ -1,18 +1,18 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { LegendList } from "@legendapp/list/react-native";
 import type { LegendListRef, ViewToken } from "@/types.base";
 import { describe, expect, spyOn, test } from "bun:test";
-import { createRecordingScrollHost, listImplementations, mountList } from "../helpers/sharedListHarness";
+import { createRecordingScrollHost, mountList } from "../helpers/sharedListHarness";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 
-// Public behavior that the original and the independent list must share. See docs/experimental-shared-tests.md.
 const rows = (length: number, prefix = "row") => Array.from({ length }, (_, i) => `${prefix}${i}`);
 const renderText = ({ item }: { item: string }) => <Text>{item}</Text>;
 const fixed = () => 50;
 
-describe.each(listImplementations)("$name list", ({ LegendList }) => {
+describe("list", () => {
     const list = (props: Partial<React.ComponentProps<typeof LegendList>> & { data: readonly unknown[] }) => (
         <LegendList
             drawDistance={0}

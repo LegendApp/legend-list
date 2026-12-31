@@ -1,9 +1,10 @@
 import * as React from "react";
 import { Platform, Text } from "react-native";
 
+import { LegendList } from "@legendapp/list/react-native";
 import type { LegendListRef } from "@/types.base";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { createRecordingScrollHost, listImplementations, type SharedLegendList } from "../helpers/sharedListHarness";
+import { createRecordingScrollHost } from "../helpers/sharedListHarness";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -11,7 +12,7 @@ import { installFakeClock } from "../helpers/webScrollHarness";
 
 // Kitchen Sink's Markdown parser edits block 200, then splits 201 into three blocks.
 // Use known sizes so both routes end with the same eight visible rows, even without native text layout.
-function replay(LegendList: SharedLegendList, stepped: boolean) {
+function replay(stepped: boolean) {
     const clock = installFakeClock();
     const os = Platform.OS;
     Object.assign(Platform, { OS: "macos" });
@@ -105,11 +106,11 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
     }
 }
 
-describe.each(listImplementations)("$name Markdown split", ({ LegendList }) => {
+describe("Markdown split", () => {
     describe.each([false, true])("forward offset steps: %p", (stepped) => {
         let result: ReturnType<typeof replay>;
         beforeAll(() => {
-            result = replay(LegendList, stepped);
+            result = replay(stepped);
         });
 
         test("keeps the same visible rows before the split and shows both new blocks after it", () => {

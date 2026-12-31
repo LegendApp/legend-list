@@ -1,12 +1,8 @@
 import * as React from "react";
 import { Text } from "react-native";
 
-import { LegendList } from "@legendapp/list/react-native";
 import { act } from "./testingLibrary";
 import TestRenderer, { type ReactTestInstance, type ReactTestRenderer } from "./testRenderer";
-
-export type SharedLegendList = typeof LegendList;
-export const listImplementations = [{ LegendList, name: "independent" }] as const;
 
 // The mocked native ScrollView drops refs, so imperative scroll cases render through this recording host.
 export function createRecordingScrollHost() {
