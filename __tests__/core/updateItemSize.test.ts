@@ -125,6 +125,24 @@ describe("item size update functions", () => {
             expect(mockState.sizes.get("item_0")).toBe(66.625);
         });
 
+        it("ignores one-physical-pixel snaps on Android without rounding the known size", () => {
+            const prevPlatform = Platform.OS;
+            Platform.OS = "android";
+
+            try {
+                // Rounded to 1/8, 182px at 3x would be stored as 60.625, which is more than a pixel away from 183px.
+                updateOneItemSize(mockCtx, "item_0", { height: 182 / 3, width: 400 });
+                expect(updateOneItemSize(mockCtx, "item_0", { height: 183 / 3, width: 400 })).toBe(0);
+                expect(updateOneItemSize(mockCtx, "item_0", { height: 182 / 3, width: 400 })).toBe(0);
+                expect(mockState.sizesKnown.get("item_0")).toBe(182 / 3);
+
+                expect(updateOneItemSize(mockCtx, "item_0", { height: 184 / 3, width: 400 })).toBeCloseTo(2 / 3);
+                expect(mockState.sizesKnown.get("item_0")).toBe(184 / 3);
+            } finally {
+                Platform.OS = prevPlatform;
+            }
+        });
+
         it("keeps web whole-pixel size changes responsive", () => {
             const prevPlatform = Platform.OS;
             Platform.OS = "web";
