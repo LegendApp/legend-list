@@ -6,6 +6,9 @@
 ## Plans
 When I ask you to execute a plan file, after completing each step: check it off in the plan and immediately make a commit for that step. The first commit should add the plan, and each additional commit should check off one step.
 
+## Version target
+This branch builds v3. Follow [CONTRIBUTING.md](CONTRIBUTING.md) before choosing a source file or PR base. Reproduce through the public package import for the target major.
+
 ## Project Structure & Module Organization
 Legend List is a TypeScript React Native and React DOM list library. Core source lives in `src/`, split into feature folders such as `components` (public list primitives and rendering containers), `core` (scroll orchestration, layout, and viewability logic), `state` (shared state and context machinery), `hooks`, `utils`, `platform`, `integrations`, and `section-list`. Shared base types live in `src/types.base.ts`, with public entrypoint wrappers in `src/types.web.ts`, `src/types.react-native.ts`, and `src/types.root.ts`. Unit and regression tests mirror this layout in `__tests__/`. `example/` contains the Expo React Native showcase app, and `example-web/` houses the Vite playground used for web fixtures and comparisons. Built artifacts land in `dist/` after a release and should not be edited manually.
 

@@ -1,5 +1,7 @@
 # Legend List
 
+**This branch is for v3.** Start fixes for 3.x on [v3](https://github.com/LegendApp/legend-list/tree/v3) (`@legendapp/list@3`). Develop 4.x on [main](https://github.com/LegendApp/legend-list/tree/main) (`@legendapp/list@next`). [Choose the right PR base](CONTRIBUTING.md) before editing.
+
 **Legend List** is a high-performance list component for **React Native**, written purely in Typescript with no native dependencies. It is a drop-in replacement for `FlatList` and `FlashList` with better performance, especially when handling dynamically sized items.
 
 <video src="https://github.com/user-attachments/assets/8641e305-ab06-4fb3-a96a-fd220df84985"></video>
