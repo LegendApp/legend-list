@@ -34,6 +34,7 @@ export type ListenerType =
     | "extraData"
     | "footerSize"
     | "headerSize"
+    | "initialEndOffset"
     | "lastItemKeys"
     | "lastPositionUpdate"
     | "maintainVisibleContentPosition"
@@ -101,6 +102,8 @@ export type ListenerTypeValueMap = {
     extraData: any;
     footerSize: number;
     headerSize: number;
+    /** `null` while the content is kept tall for the offset, then the offset. Unset when nothing is reserved. */
+    initialEndOffset: number | null | undefined;
     isFollowingEnd: boolean;
     isAtEnd: boolean;
     isAtStart: boolean;

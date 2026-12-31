@@ -8,6 +8,8 @@ import { getObservedScrollOffset } from "@/core/observedScroll";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
+import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 
 /** Returns whether it stopped a running animation with an instant write. */
 export function cancelScroll(
@@ -75,6 +77,8 @@ function releaseScrollOwners(ctx: StateContext, supersedeInitial: boolean) {
 
 /** Returns whether the stop write applied inputDelta, so the caller must cancel the native scroll. */
 export function interruptUserScroll(ctx: StateContext, inputDelta = 0, cancelledAnimationOffset?: number) {
+    // No row is visible yet, so a touch does not leave the end.
+    if (hasActiveInitialScroll(ctx.state) && isReservingInitialEnd(ctx)) return false;
     if (
         cancelledAnimationOffset !== undefined ||
         ctx.state.scrollingTo ||

@@ -1,6 +1,7 @@
 import { resetAdaptiveRender, setAdaptiveRender } from "@/core/adaptiveRender";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { INITIAL_DRAW_DISTANCE, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 import { flushInitialMountAdjusts } from "@/utils/requestAdjust";
 
 export function resetInitialRenderState(
@@ -63,7 +64,13 @@ export function setInitialRenderState(
     const isReadyToRender = Boolean(state.didContainersLayout && state.didFinishInitialScroll);
     if (isReadyToRender && !peek$(ctx, "readyToRender")) {
         // Land queued adjustments in the same commit that reveals the list, so it never shows the unadjusted offset.
-        flushInitialMountAdjusts(state);
+        if (isReservingInitialEnd(ctx)) {
+            // The offset already includes every queued adjustment.
+            state.initialMountAdjusts = undefined;
+            set$(ctx, "initialEndOffset", state.scroll);
+        } else {
+            flushInitialMountAdjusts(state);
+        }
         set$(ctx, "readyToRender", true);
         setAdaptiveRender(ctx, "normal", "ready");
 

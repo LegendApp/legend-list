@@ -504,7 +504,12 @@ export function prepareMVCP(
                 positionDiff = endOffset - state.scroll;
             }
 
-            if (Platform.OS === "android" && !dataChanged && scrollTarget === undefined) {
+            // UIKit also clamps shrinking content, except during a touch or its momentum. A list that opened at its
+            // measured end adds the rows above while it rests there.
+            const clampsShrink =
+                Platform.OS === "android" ||
+                (peek$(ctx, "initialEndOffset") !== undefined && !state.isDragging && !state.isMomentumScrolling);
+            if (clampsShrink && !dataChanged && scrollTarget === undefined) {
                 positionDiff = getAdjustAfterShrinkClamp(ctx, positionDiff);
             }
 

@@ -78,6 +78,31 @@ describe("Android item-resize end clamping", () => {
         }
     });
 
+    it("counts the UIKit clamp once after an iOS list opened at its measured end", () => {
+        Platform.OS = "ios";
+        for (const [isDragging, adjustments] of [
+            [false, []],
+            [true, [[-50, "item-size"]]],
+        ] as const) {
+            const ctx = createResizeContext(700);
+            ctx.values.set("initialEndOffset", 700);
+            ctx.state.isDragging = isDragging;
+            const requestAdjust = spyOn(requestAdjustModule, "requestAdjust");
+            try {
+                const adjust = prepareMVCP(ctx, false, "item-size");
+                ctx.state.positions[2]! -= 50;
+                ctx.state.totalSize -= 50;
+                adjust?.();
+
+                expect(ctx.state.scroll).toBe(650);
+                expect(requestAdjust.mock.calls.map(([, ...args]) => args)).toEqual(adjustments as never);
+            } finally {
+                requestAdjust.mockRestore();
+                ctx.state.scheduledWork.dispose();
+            }
+        }
+    });
+
     for (const platform of ["ios", "web"] as const) {
         it(`retains the existing item-size adjustment on ${platform}`, () => {
             Platform.OS = platform;
