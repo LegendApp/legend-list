@@ -291,9 +291,60 @@ describe("updateScroll large user jumps", () => {
         expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
 
         clock.advance(100);
-        clock.restore();
 
         expect(triggerCalculateItemsInViewSpy.mock.calls[1]).toEqual([]);
+        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+
+        while (mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")) {
+            clock.advance(16);
+        }
+        clock.restore();
+
+        expect(mockCtx.state.drawDistanceLimit).toBeUndefined();
+        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(false);
+        triggerCalculateItemsInViewSpy.mockRestore();
+    });
+
+    it("resets drawDistanceLimit on large user scroll jumps so follow-up layout passes widen in steps", () => {
+        const clock = installFakeClock();
+        const { getEffectiveDrawDistance, INITIAL_DRAW_DISTANCE } =
+            require("../../src/utils/getEffectiveDrawDistance") as typeof import("../../src/utils/getEffectiveDrawDistance");
+        const triggerCalculateItemsInViewSpy = spyOn(mockCtx.state, "triggerCalculateItemsInView").mockImplementation(
+            () => undefined,
+        );
+        mockCtx.values.set("readyToRender", true);
+        mockCtx.state.props.drawDistance = 1_000;
+        mockCtx.state.drawDistanceLimit = undefined;
+
+        updateScroll(mockCtx, 150);
+
+        expect(mockCtx.state.drawDistanceLimit).toBe(INITIAL_DRAW_DISTANCE);
+        expect(getEffectiveDrawDistance(mockCtx)).toBe(INITIAL_DRAW_DISTANCE);
+        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+
+        clock.advance(100);
+        expect(mockCtx.state.drawDistanceLimit).toBe(
+            INITIAL_DRAW_DISTANCE + Math.max(1, mockCtx.state.scrollLength / 2),
+        );
+        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+
+        clock.restore();
+        triggerCalculateItemsInViewSpy.mockRestore();
+    });
+
+    it("does not set drawDistanceLimit on large user scroll jumps when drawDistance fits within INITIAL_DRAW_DISTANCE", () => {
+        const { INITIAL_DRAW_DISTANCE } =
+            require("../../src/utils/getEffectiveDrawDistance") as typeof import("../../src/utils/getEffectiveDrawDistance");
+        const triggerCalculateItemsInViewSpy = spyOn(mockCtx.state, "triggerCalculateItemsInView").mockImplementation(
+            () => undefined,
+        );
+        mockCtx.values.set("readyToRender", true);
+        mockCtx.state.props.drawDistance = INITIAL_DRAW_DISTANCE;
+        mockCtx.state.drawDistanceLimit = undefined;
+
+        updateScroll(mockCtx, 150);
+
+        expect(mockCtx.state.drawDistanceLimit).toBeUndefined();
         expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(false);
         triggerCalculateItemsInViewSpy.mockRestore();
     });
