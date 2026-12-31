@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { SectionList } from "@legendapp/list/section-list";
@@ -62,16 +62,22 @@ export default function SectionListFixedSizeFixture() {
                                 return SECTION_SEPARATOR_HEIGHT;
                         }
                     }}
-                    ItemSeparatorComponent={() => <View style={styles.itemSeparator} />}
+                    ItemSeparatorComponent={({ highlighted }) => (
+                        <View style={[styles.itemSeparator, highlighted && styles.highlighted]} />
+                    )}
                     keyExtractor={(item) => item.id}
                     recycleItems
-                    renderItem={({ index, item, section }) => (
-                        <View style={styles.item}>
+                    renderItem={({ index, item, section, separators }) => (
+                        <Pressable
+                            onPressIn={separators.highlight}
+                            onPressOut={separators.unhighlight}
+                            style={styles.item}
+                        >
                             <Text style={styles.itemTitle}>{item.title}</Text>
                             <Text style={styles.itemSubtitle}>
                                 {section.title} / row {index + 1}
                             </Text>
-                        </View>
+                        </Pressable>
                     )}
                     renderSectionFooter={({ section }) => (
                         <View style={styles.footer}>
@@ -83,7 +89,9 @@ export default function SectionListFixedSizeFixture() {
                             <Text style={styles.headerText}>{section.title}</Text>
                         </View>
                     )}
-                    SectionSeparatorComponent={() => <View style={styles.sectionSeparator} />}
+                    SectionSeparatorComponent={({ highlighted }) => (
+                        <View style={[styles.sectionSeparator, highlighted && styles.highlighted]} />
+                    )}
                     sections={SECTIONS}
                     stickySectionHeadersEnabled
                     style={styles.list}
@@ -122,6 +130,9 @@ const styles = StyleSheet.create({
         color: "#fff",
         fontSize: 16,
         fontWeight: "800",
+    },
+    highlighted: {
+        backgroundColor: "#2563eb",
     },
     item: {
         backgroundColor: "#fff",

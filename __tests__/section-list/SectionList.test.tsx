@@ -1,7 +1,8 @@
 import React from "react";
+import type { SectionListRenderItemInfo } from "react-native";
 
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import { render } from "../helpers/testingLibrary";
+import { act, render } from "../helpers/testingLibrary";
 
 import "../setup";
 
@@ -34,12 +35,6 @@ function registerLegendListMock() {
         return { internal, LegendList };
     });
 }
-
-beforeEach(() => {
-    registerLegendListMock();
-    legendListProps.length = 0;
-    scrollCalls.length = 0;
-});
 
 describe("buildSectionListData", () => {
     it("flattens sections and generates sticky header indices", () => {
@@ -76,7 +71,168 @@ describe("buildSectionListData", () => {
     });
 });
 
+describe("SectionList separators", () => {
+    it("keeps the two sides of an empty section separate", () => {
+        const { data } = buildSectionListData({
+            SectionSeparatorComponent: () => null,
+            sections: [
+                { data: ["a"], key: "one" },
+                { data: [], key: "empty" },
+                { data: ["b"], key: "two" },
+            ],
+            stickySectionHeadersEnabled: false,
+        });
+        const separators = data.filter((row) => row.kind === "section-separator");
+        expect(separators.map(({ leadingKey, trailingKey }) => [leadingKey, trailingKey])).toEqual([
+            ["one:item:0", undefined],
+            [undefined, "two:item:0"],
+        ]);
+    });
+
+    it("binds the first separators once when an empty list fills", async () => {
+        const { SectionList } = await import("../../src/section-list/SectionList");
+        let mounts = 0;
+        let first: SectionListRenderItemInfo<string>["separators"];
+        let highlighted: boolean | undefined;
+        const Separator = (props: { highlighted: boolean }) => {
+            React.useLayoutEffect(() => {
+                mounts++;
+            }, []);
+            highlighted = props.highlighted;
+            return null;
+        };
+        const list = (data: string[]) => (
+            <SectionList
+                estimatedListSize={{ height: 200, width: 320 }}
+                getFixedItemSize={() => 20}
+                ItemSeparatorComponent={Separator}
+                recycleItems={false}
+                renderItem={({ index, separators }) => {
+                    if (index === 0) first = separators;
+                    return null;
+                }}
+                sections={data.length ? [{ data, key: "one" }] : []}
+                showImmediately
+            />
+        );
+        const { rerender, unmount } = render(list([]));
+        rerender(list(["a", "b"]));
+        expect(mounts).toBe(1);
+        expect(highlighted).toBe(false);
+        act(() => first.highlight());
+        expect(highlighted).toBe(true);
+        unmount();
+    });
+
+    it("updates only the separators next to a row, including across section headers and footers", async () => {
+        const { SectionList } = await import("../../src/section-list/SectionList");
+        const rows = new Map<string, SectionListRenderItemInfo<string>["separators"]>();
+        const renders: string[] = [];
+        const SectionSeparator = ({ highlighted, color }: { highlighted?: boolean; color: string }) => {
+            renders.push(`section:${highlighted}:${color}`);
+            return null;
+        };
+        const { unmount } = render(
+            <SectionList
+                estimatedListSize={{ height: 500, width: 320 }}
+                getFixedItemSize={() => 20}
+                ItemSeparatorComponent={({ highlighted, leadingItem }) => {
+                    renders.push(`${leadingItem}:${highlighted}`);
+                    return null;
+                }}
+                recycleItems
+                renderItem={({ item, separators }) => {
+                    rows.set(item, separators);
+                    renders.push(item);
+                    return null;
+                }}
+                renderSectionFooter={() => null}
+                renderSectionHeader={() => null}
+                SectionSeparatorComponent={<SectionSeparator color="gray" />}
+                sections={[
+                    { data: ["a", "b"], key: "one" },
+                    { data: ["c", "d"], key: "two" },
+                ]}
+                showImmediately
+                stickySectionHeadersEnabled={false}
+            />,
+        );
+
+        expect(renders).toContain("section:false:gray");
+        renders.length = 0;
+        act(() => rows.get("b")!.unhighlight());
+        expect(renders).toEqual([]);
+        act(() => rows.get("b")!.highlight());
+        expect(renders.sort()).toEqual(["a:true", "section:true:gray"]);
+        renders.length = 0;
+        act(() => rows.get("b")!.highlight());
+        expect(renders).toEqual([]);
+        act(() => rows.get("c")!.updateProps("leading", { color: "red" }));
+        expect(renders).toEqual(["section:true:red"]);
+        renders.length = 0;
+        act(() => rows.get("b")!.unhighlight());
+        expect(renders.sort()).toEqual(["a:false", "section:false:red"]);
+        unmount();
+    });
+
+    it("reuses a recycled separator without carrying custom props to different neighbors", async () => {
+        const { SectionList } = await import("../../src/section-list/SectionList");
+        const rows = new Map<string, SectionListRenderItemInfo<string>["separators"]>();
+        const labels = new Map<string | undefined, string | undefined>();
+        let mounts = 0;
+        const Separator = ({ leadingItem, label }: { leadingItem?: string; label?: string }) => {
+            React.useLayoutEffect(() => {
+                mounts++;
+            }, []);
+            labels.set(leadingItem, label);
+            return null;
+        };
+        const list = (data: string[]) => (
+            <SectionList
+                estimatedListSize={{ height: 200, width: 320 }}
+                getFixedItemSize={() => 20}
+                ItemSeparatorComponent={Separator}
+                keyExtractor={(item) => item}
+                recycleItems
+                renderItem={({ item, separators }) => {
+                    rows.set(item, separators);
+                    return null;
+                }}
+                sections={[{ data, key: "one" }]}
+                showImmediately
+            />
+        );
+        const { rerender, unmount } = render(list(["a", "b"]));
+        act(() => rows.get("a")!.updateProps("trailing", { label: "a-b" }));
+        expect(labels.get("a")).toBe("a-b");
+
+        rerender(list(["x", "y"]));
+        expect(labels.get("x")).toBeUndefined();
+        act(() => rows.get("x")!.updateProps("trailing", { label: "x-y" }));
+        expect(labels.get("x")).toBe("x-y");
+
+        rerender(list(["a", "b"]));
+        expect(labels.get("a")).toBeUndefined();
+        expect(mounts).toBe(1);
+
+        // Prepending hands the line after "a" to another separator.
+        rerender(list(["x", "a", "b"]));
+        expect(labels.get("x")).toBeUndefined();
+        act(() => rows.get("a")!.updateProps("trailing", { label: "a-b" }));
+        expect(labels.get("a")).toBe("a-b");
+        expect(labels.get("x")).toBeUndefined();
+        expect(mounts).toBe(2);
+        unmount();
+    });
+});
+
 describe("SectionList", () => {
+    beforeEach(() => {
+        registerLegendListMock();
+        legendListProps.length = 0;
+        scrollCalls.length = 0;
+    });
+
     it("maps scrollToLocation to the correct flattened index", async () => {
         const { SectionList } = await import("../../src/section-list/SectionList");
         const ref = React.createRef<SectionListRef<string, any>>();

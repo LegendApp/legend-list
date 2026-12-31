@@ -13,7 +13,9 @@ import {
     type BuildSectionListDataResult,
     buildSectionListData,
     type FlatSectionListItem,
+    type SectionItemSeparator,
     type SectionListSeparatorProps,
+    type SectionSeparator,
 } from "./flattenSections";
 
 const { typedForwardRef, typedMemo } = internal;
@@ -111,14 +113,37 @@ export type SectionListRef = LegendListRef & {
 
 type SectionListComponentProps<ItemT, SectionT extends SectionBase<ItemT>> = SectionListProps<ItemT, SectionT>;
 
+type SeparatorOverrides = { highlighted: boolean } & Record<string, unknown>;
+type UpdateSeparator = (change: (prev: SeparatorOverrides) => SeparatorOverrides) => void;
+type SeparatorUpdates = Record<"leading" | "trailing", Map<string, UpdateSeparator>>;
+
+const defaultOverrides: SeparatorOverrides = { highlighted: false };
+
+// Size callbacks receive the same item shape without allocating handlers for offscreen rows.
 const defaultSeparators = {
     highlight: () => {},
     unhighlight: () => {},
     updateProps: () => {},
 };
 
+function getSeparators(key: string, updates: SeparatorUpdates): SectionListRenderItemInfo<unknown>["separators"] {
+    function setHighlighted(highlighted: boolean) {
+        const update = (prev: SeparatorOverrides) =>
+            prev.highlighted === highlighted ? prev : { ...prev, highlighted };
+        updates.leading.get(key)?.(update);
+        updates.trailing.get(key)?.(update);
+    }
+
+    return {
+        highlight: () => setHighlighted(true),
+        unhighlight: () => setHighlighted(false),
+        updateProps: (select, props) => updates[select].get(key)?.((prev) => ({ ...prev, ...props })),
+    };
+}
+
 function getSectionListItemInfo<ItemT, SectionT extends SectionBase<ItemT>>(
     item: SectionListFlatItem<ItemT, SectionT>,
+    updates?: SeparatorUpdates,
 ): SectionListGetFixedItemSizeInfo<ItemT, SectionT> {
     switch (item.kind) {
         case "item":
@@ -126,42 +151,69 @@ function getSectionListItemInfo<ItemT, SectionT extends SectionBase<ItemT>>(
                 index: item.itemIndex,
                 item: item.item,
                 section: item.section,
-                separators: defaultSeparators,
+                separators: updates ? getSeparators(item.key, updates) : defaultSeparators,
                 type: item.kind,
             };
         case "item-separator":
-            return {
-                leadingItem: item.leadingItem,
-                leadingSection: item.section,
-                section: item.section,
-                trailingItem: item.trailingItem,
-                trailingSection: item.section,
-                type: item.kind,
-            };
         case "section-separator":
-            return {
-                leadingItem: undefined,
-                leadingSection: item.leadingSection,
-                section: item.leadingSection,
-                trailingItem: undefined,
-                trailingSection: item.trailingSection,
-                type: item.kind,
-            };
+            return getSeparatorInfo(item);
         default:
             return { section: item.section, type: item.kind };
     }
 }
 
-function resolveSeparatorComponent<Props>(
-    component: React.ComponentType<Props> | React.ReactElement | null | undefined,
-    props: Props,
-) {
-    if (!component) return null;
+function getSeparatorInfo<ItemT, SectionT>(item: SectionItemSeparator<ItemT, SectionT> | SectionSeparator<SectionT>) {
+    const isItem = item.kind === "item-separator";
+    const section = isItem ? item.section : item.leadingSection;
+    return {
+        highlighted: false,
+        leadingItem: isItem ? item.leadingItem : undefined,
+        leadingSection: section,
+        section,
+        trailingItem: isItem ? item.trailingItem : undefined,
+        trailingSection: isItem ? item.section : item.trailingSection,
+        type: item.kind,
+    };
+}
+
+function SectionListSeparator<Props extends object>({
+    component,
+    info,
+    leadingKey,
+    trailingKey,
+    updates,
+}: {
+    component: React.ComponentType<Props> | React.ReactElement;
+    info: Props;
+    leadingKey?: string;
+    trailingKey?: string;
+    updates: SeparatorUpdates;
+}) {
+    // The flattened key is positional, so a new pair of neighbors resets the overrides without remounting the line.
+    const owner = React.useMemo(() => ({}), [leadingKey, trailingKey]);
+    const [edit, setEdit] = React.useState<{ owner: object; overrides: SeparatorOverrides }>();
+    const overrides = edit?.owner === owner ? edit.overrides : defaultOverrides;
+    React.useLayoutEffect(() => {
+        const update: UpdateSeparator = (change) =>
+            setEdit((prev) => {
+                const current = prev?.owner === owner ? prev.overrides : defaultOverrides;
+                const next = change(current);
+                return next === current ? prev : { overrides: next, owner };
+            });
+        // The same line trails one item and leads the next.
+        if (leadingKey) updates.trailing.set(leadingKey, update);
+        if (trailingKey) updates.leading.set(trailingKey, update);
+        return () => {
+            if (leadingKey) updates.trailing.delete(leadingKey);
+            if (trailingKey) updates.leading.delete(trailingKey);
+        };
+    }, [owner, updates]);
+
     if (React.isValidElement(component)) {
-        return component;
+        return React.cloneElement(component, overrides);
     }
-    const Component = component as any;
-    return <Component {...props} />;
+    const Component = component;
+    return <Component {...info} {...overrides} />;
 }
 
 export const SectionList = typedMemo(
@@ -186,6 +238,10 @@ export const SectionList = typedMemo(
         } = props;
 
         const legendListRef = React.useRef<LegendListRef>(null);
+        const [separatorUpdates] = React.useState<SeparatorUpdates>(() => ({
+            leading: new Map(),
+            trailing: new Map(),
+        }));
 
         const flattened: BuildSectionListDataResult<ItemT, SectionListData<ItemT, SectionT>> = React.useMemo(
             () =>
@@ -260,8 +316,24 @@ export const SectionList = typedMemo(
         }, [onViewableItemsChanged]);
 
         const renderItem = React.useCallback(
-            ({ item }: LegendListRenderItemProps<FlatSectionListItem<ItemT, SectionListData<ItemT, SectionT>>>) => {
-                const info = getSectionListItemInfo(item);
+            ({ item }: LegendListRenderItemProps<SectionListFlatItem<ItemT, SectionT>>) => {
+                if (item.kind === "item-separator" || item.kind === "section-separator") {
+                    const component =
+                        item.kind === "item-separator"
+                            ? (item.section.ItemSeparatorComponent ?? ItemSeparatorComponent)
+                            : SectionSeparatorComponent;
+                    if (!component) return null;
+                    return (
+                        <SectionListSeparator
+                            component={component}
+                            info={getSeparatorInfo(item)}
+                            leadingKey={item.leadingKey}
+                            trailingKey={item.trailingKey}
+                            updates={separatorUpdates}
+                        />
+                    );
+                }
+                const info = getSectionListItemInfo(item, separatorUpdates);
                 switch (info.type) {
                     case "header":
                         return renderSectionHeader ? renderSectionHeader(info) : null;
@@ -273,12 +345,6 @@ export const SectionList = typedMemo(
                             renderItemProp;
                         return render ? render(info) : null;
                     }
-                    case "item-separator": {
-                        const SeparatorComponent = info.section.ItemSeparatorComponent ?? ItemSeparatorComponent;
-                        return resolveSeparatorComponent(SeparatorComponent, info);
-                    }
-                    case "section-separator":
-                        return resolveSeparatorComponent(SectionSeparatorComponent, info);
                     default:
                         return null;
                 }
@@ -289,6 +355,7 @@ export const SectionList = typedMemo(
                 renderItemProp,
                 renderSectionFooter,
                 renderSectionHeader,
+                separatorUpdates,
             ],
         );
 

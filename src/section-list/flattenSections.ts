@@ -4,6 +4,7 @@ import type { SectionBase } from "react-native";
 type SectionListData<ItemT, SectionT> = SectionBase<ItemT, SectionT> & SectionT;
 
 export type SectionListSeparatorProps<ItemT, SectionT> = {
+    highlighted: boolean;
     leadingItem?: ItemT;
     leadingSection?: SectionListData<ItemT, SectionT>;
     section: SectionListData<ItemT, SectionT>;
@@ -35,7 +36,12 @@ export type SectionBodyItem<ItemT, SectionT> = {
     absoluteItemIndex: number;
 };
 
-export type SectionItemSeparator<ItemT, SectionT> = {
+type SeparatorKeys = {
+    leadingKey?: string;
+    trailingKey?: string;
+};
+
+export type SectionItemSeparator<ItemT, SectionT> = SeparatorKeys & {
     kind: "item-separator";
     key: string;
     section: SectionT;
@@ -45,7 +51,7 @@ export type SectionItemSeparator<ItemT, SectionT> = {
     trailingItem?: ItemT;
 };
 
-export type SectionSeparator<SectionT> = {
+export type SectionSeparator<SectionT> = SeparatorKeys & {
     kind: "section-separator";
     key: string;
     leadingSection: SectionT;
@@ -107,6 +113,7 @@ export function buildSectionListData<ItemT, SectionT>({
     const sectionMeta: SectionMeta[] = [];
     const stickyHeaderIndices: number[] = [];
     let absoluteItemIndex = 0;
+    let pendingSeparator: SectionItemSeparator<ItemT, SectionT> | SectionSeparator<SectionT> | undefined;
 
     for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
         const section = sections[sectionIndex];
@@ -133,16 +140,23 @@ export function buildSectionListData<ItemT, SectionT>({
             }
         }
 
+        let itemKey: string | undefined;
         for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
             const item = items[itemIndex] as ItemT;
             const itemKeyExtractor = section.keyExtractor ?? keyExtractor;
-            const itemKey = itemKeyExtractor(item, itemIndex);
+            itemKey = `${sectionKey}:item:${itemKeyExtractor(item, itemIndex)}`;
+
+            // Link separators as item keys become available, skipping section headers and footers.
+            if (pendingSeparator) {
+                pendingSeparator.trailingKey = itemKey;
+                pendingSeparator = undefined;
+            }
 
             data.push({
                 absoluteItemIndex: absoluteItemIndex++,
                 item,
                 itemIndex,
-                key: `${sectionKey}:item:${itemKey}`,
+                key: itemKey,
                 kind: "item",
                 section,
                 sectionIndex,
@@ -150,15 +164,17 @@ export function buildSectionListData<ItemT, SectionT>({
             meta.items.push(data.length - 1);
 
             if (hasItemSeparator && itemIndex < items.length - 1) {
-                data.push({
+                pendingSeparator = {
                     key: `${sectionKey}:separator:${itemIndex}`,
                     kind: "item-separator",
                     leadingItem: item,
                     leadingItemIndex: itemIndex,
+                    leadingKey: itemKey,
                     section,
                     sectionIndex,
                     trailingItem: items[itemIndex + 1] as ItemT,
-                });
+                };
+                data.push(pendingSeparator);
             }
         }
 
@@ -174,13 +190,15 @@ export function buildSectionListData<ItemT, SectionT>({
 
         const isLastSection = sectionIndex === sections.length - 1;
         if (hasSectionSeparator && !isLastSection) {
-            data.push({
+            pendingSeparator = {
                 key: `${sectionKey}:section-separator`,
                 kind: "section-separator",
+                leadingKey: itemKey,
                 leadingSection: section,
                 leadingSectionIndex: sectionIndex,
                 trailingSection: sections[sectionIndex + 1],
-            });
+            };
+            data.push(pendingSeparator);
         }
 
         sectionMeta.push(meta);
