@@ -70,3 +70,22 @@ export type DimensionValue = number | string;
 export type LayoutChangeEvent = LooseLayoutChangeEvent;
 
 export type { LayoutRectangle, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle };
+
+type ScrollEventTarget = Window | HTMLElement;
+
+export interface ScrollViewMethods {
+    getBoundingClientRect(): DOMRect | null | undefined;
+    getCurrentScrollOffset(): number;
+    getRawScrollOffset(): number;
+    getMaxScrollOffset(): number;
+    getScrollableNode(): HTMLElement | null;
+    getScrollEventTarget(): ScrollEventTarget | null;
+    getScrollResponder(): HTMLElement | null;
+    isWindowScroll?(): boolean;
+    getContentNode?(): HTMLElement | null;
+    isScrollInRange?(): boolean;
+    scrollBy(x: number, y: number): void;
+    scrollTo(options: { x?: number; y?: number; animated?: boolean }): void;
+    scrollToEnd(options?: { animated?: boolean }): void;
+    scrollToOffset(params: { offset: number; animated?: boolean }): void;
+}

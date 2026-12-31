@@ -1,7 +1,6 @@
 import type { CSSProperties, HTMLAttributes, ReactElement, Ref, RefAttributes } from "react";
 
-import type { ScrollViewMethods } from "@/components/ListComponentScrollView";
-import type { LooseLayoutChangeEvent, LooseScrollViewProps } from "@/platform/scrollview-types";
+import type { LooseLayoutChangeEvent, LooseScrollViewProps, ScrollViewMethods } from "@/platform/scrollview-types";
 import type {
     AnchoredEndSpaceConfig,
     LegendListDataSourcePropsBase,

@@ -1,9 +1,7 @@
-import type { InternalState } from "@/types.internal";
-
 const MAX_SCROLL_VELOCITY_WINDOW_MS = 1000;
 const SCROLL_VELOCITY_HALF_LIFE_MS = 200;
 
-export type ScrollSamples = Pick<InternalState, "scrollHistory" | "nativeEventClockOffset">;
+export type ScrollSamples = { scrollHistory: Array<{ scroll: number; time: number }>; nativeEventClockOffset?: number };
 
 type History = ScrollSamples["scrollHistory"];
 

@@ -1,5 +1,5 @@
 import type { DataSource } from "@/data-source";
-import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
+import type { LegendListListenerType, ListenerTypeValueMap } from "@/listeners";
 import type { LegendListArrayDataModeProps, LegendListDataSourceRenderItemProps as Row } from "@/types.base";
 
 export type { DataSource as LegendListDataSource } from "@/data-source";

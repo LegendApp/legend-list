@@ -1,7 +1,7 @@
 import type * as React from "react";
 import type { Key } from "react";
 
-import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
+import type { LegendListListenerType, ListenerTypeValueMap } from "@/listeners";
 
 export type SynchronousScrollControllerProps = {
     generation?: number;

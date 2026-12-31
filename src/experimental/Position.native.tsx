@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { View, ViewProps } from "react-native";
 
-import type { TypedForwardRef, TypedMemo } from "@/types.internal";
+import type { TypedForwardRef, TypedMemo } from "@/viewportTypes";
 import { createContext, createElement, memo, useCallback, useContext, useLayoutEffect, useRef } from "./reactHooks";
 
 type PositionState = {

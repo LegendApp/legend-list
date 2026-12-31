@@ -1,6 +1,6 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
-import type { ContentInsetForScrollOptions } from "@/types.internal";
 import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
+import type { ContentInsetForScrollOptions } from "@/viewportTypes";
 import { cancelFrame, timestamp } from "./clock";
 import { Events } from "./Events";
 import { getOptions } from "./getOptions";
@@ -412,12 +412,12 @@ export class Controls<T> {
             indexByKey: (key) => g.index(key),
             isEndReached: !!this.events.end?.reached,
             isStartReached: !!this.events.start?.reached,
-            listen: <K extends import("@/state/state").LegendListListenerType>(
+            listen: <K extends import("@/listeners").LegendListListenerType>(
                 name: K,
-                callback: (value: import("@/state/state").ListenerTypeValueMap[K]) => void,
+                callback: (value: import("@/listeners").ListenerTypeValueMap[K]) => void,
             ) =>
                 this.watch(
-                    () => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K],
+                    () => this.signal(name) as import("@/listeners").ListenerTypeValueMap[K],
                     callback,
                     !!v.height || (name !== "totalSize" && name !== "lastItemKeys"),
                 ),

@@ -147,7 +147,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const dest = clamp(offset) + (owner ? owner[field] - raw() : 0);
             target()?.scrollTo({ behavior: animated ? "smooth" : "instant", [h ? "left" : "top"]: dest });
         };
-        const current: import("@/components/ListComponentScrollView").ScrollViewMethods = {
+        const current: import("@/platform/scrollview-types").ScrollViewMethods = {
             getBoundingClientRect: () => host.current?.getBoundingClientRect(),
             getContentNode: contentNode,
             getCurrentScrollOffset: () => (owner ? clamp(raw()) : raw()),
