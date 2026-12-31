@@ -33,7 +33,7 @@ async function bundle(file, options) {
 try {
     console.log(browser.version());
     for (const [name, options] of Object.entries(arms)) {
-        const { contents } = await bundle(options.BASE ? "../../../src/experimental/Viewport.ts" : "engine.ts", options);
+        const { contents } = await bundle(options.BASE ? "../../../src/viewport/Viewport.ts" : "engine.ts", options);
         console.log(name, contents.length, gzipSync(contents, { level: 9 }).length);
         const page = await browser.newPage();
         page.on("pageerror", (error) => console.error(error.message));

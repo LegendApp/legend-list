@@ -34,4 +34,4 @@ jobs:
       - run: bun run build
       - run: bun install --cwd example-web --frozen-lockfile
       - run: example-web/node_modules/.bin/playwright install --with-deps --only-shell chromium
-      - run: bun run test:experimental:web
+      - run: bun run test:viewport:web

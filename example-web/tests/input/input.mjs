@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Exercise the current checkout with Chromium's trusted wheel and keyboard events.
+import { reference } from "../../../benchmarks/independent/build.mjs";
 import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -818,6 +819,7 @@ for (const [name, late] of [["follow-end", false], ["follow-end-late-growth", tr
 };
 
 // ---------- run ----------
+const baseline = args.compare ? reference() : undefined;
 
 try {
     for (const name of only ?? []) assert.ok(Object.hasOwn(scenarios, name), "Unknown scenario " + name);
@@ -826,7 +828,7 @@ try {
     results.playwright = playwright;
     const fixture = join(here, "fixture.tsx");
     for (const name of args.compare ? ["sync", "rewrite"] : ["rewrite"]) {
-        const entry = name === "sync" ? "src/react.ts" : "src/experimental/react.ts";
+        const entry = join(name === "sync" ? baseline.directory : repo, "src/react.ts");
         const react = join(repo, "example-web/node_modules");
         const { outputFiles, metafile } = await esbuild.build({
             entryPoints: [fixture],
@@ -834,12 +836,12 @@ try {
             target: "es2020", format: "iife", globalName: "fixture",
             define: { __DEV__: "false", "process.env.NODE_ENV": '"production"' },
             alias: {
-                "@legendapp/list/react": join(repo, entry),
+                "@legendapp/list/react": entry,
                 react: join(react, "react"),
                 "react-dom": join(react, "react-dom"),
             },
         });
-        assert.ok(Object.keys(metafile.inputs).some(path => resolve(path) === join(repo, entry)), entry);
+        assert.ok(Object.keys(metafile.inputs).some(path => resolve(path) === entry), entry);
         const bundle = { text: outputFiles[0].text };
         const arm = { name, entry, sha256: createHash("sha256").update(bundle.text).digest("hex") };
         results.arms.push(arm);
@@ -876,6 +878,7 @@ try {
         }
     }
 } finally {
+    baseline?.dispose();
     await browser?.close();
     results.finished = new Date();
     writeFileSync(join(out, "input-results.json"), JSON.stringify(results, null, 1));

@@ -1,8 +1,3 @@
-import type { Controls } from "../src/experimental/Controls";
-import type { Events } from "../src/experimental/Events";
-import type { Geometry } from "../src/experimental/Geometry";
-import type { Slots } from "../src/experimental/slots";
-import type { ListInputs, Row, Viewport } from "../src/experimental/Viewport";
 import type {
     AnchoredEndSpaceConfig,
     LegendListRef,
@@ -11,6 +6,11 @@ import type {
 } from "../src/types.base";
 import type { LegendListProps as NativeProps } from "../src/types.react-native";
 import type { LegendListProps as WebProps } from "../src/types.web";
+import type { Controls } from "../src/viewport/Controls";
+import type { Events } from "../src/viewport/Events";
+import type { Geometry } from "../src/viewport/Geometry";
+import type { Slots } from "../src/viewport/slots";
+import type { ListInputs, Row, Viewport } from "../src/viewport/Viewport";
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type Reserved =
@@ -209,7 +209,7 @@ const viewportFields = [
     "waitForRows",
     "webAnimating",
 ] as const satisfies readonly Exclude<ViewportField | (typeof viewportPrivate)[number], Reserved>[];
-export const experimentalProperties = {
+export const viewportProperties = {
     mangleProps: new RegExp(`^(${viewportFields.join("|")})$`),
     // Rename the matching "inputs" in change and "observed" in change checks too.
     mangleQuoted: true,

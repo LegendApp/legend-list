@@ -40,8 +40,8 @@ globalThis.cancelAnimationFrame = originalCancelAnimationFrame ?? testCancelAnim
 
 // Force Bun's resolver to use React Native specific entry points like Metro does
 const nativeModuleOverrides: Array<[string, string]> = [
-    ["@/experimental/host", "../src/experimental/host.native.ts"],
-    ["@/experimental/window", "../src/experimental/window.native.ts"],
+    ["@/viewport/host", "../src/viewport/host.native.ts"],
+    ["@/viewport/window", "../src/viewport/window.native.ts"],
 ];
 
 // Bun's mock.restore() restores spies, but not mock.module() replacements. Snapshot

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { check } from "../../scripts/experimental/native-window/score.js";
+import { check } from "../../scripts/viewport/native-window/score.js";
 
 const landed = (js: number, suppress: boolean) =>
     [80000, 112000, 20000].map((y) => ({ at: y, gap: 0, js, mounted: 12, settle: 90, suppress, windows: 1, y }));

@@ -1,4 +1,4 @@
-import { Geometry } from "@/experimental/Geometry";
+import { Geometry } from "@/viewport/Geometry";
 
 declare const UNIFORM: boolean;
 declare const INCREMENTAL: boolean;

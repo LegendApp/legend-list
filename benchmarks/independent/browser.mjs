@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join, resolve } from "node:path";
-import { candidate } from "../../example-web/tests/experimental-bundle.mjs";
+import { candidate } from "../../example-web/tests/viewport-bundle.mjs";
 
 import { base, esbuild, memoryStages, production, reference, sha, verify } from "./build.mjs";
 
@@ -42,7 +42,7 @@ let browser;
 const results = {
     base,
     head: git("rev-parse", "HEAD"),
-    dirty: git("status", "--short", "src/experimental", "src/data-source.ts"),
+    dirty: git("status", "--short", "src/viewport", "src/data-source.ts"),
     phases: modes,
     rounds,
     windows: memory ? windows : undefined,

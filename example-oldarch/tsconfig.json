@@ -4,29 +4,20 @@
             "@/*": [
                 "../src/*"
             ],
-            "@/components/*": [
-                "../src/components/*",
-            ],
             "@/core/*": [
                 "../src/core/*"
             ],
-            "@/hooks/*": [
-                "../src/hooks/*"
-            ],
             "@/integrations/*": [
                 "../src/integrations/*"
-            ],
-            "@/state/*": [
-                "../src/state/*"
             ],
             "@/utils/*": [
                 "../src/utils/*"
             ],
             "@legendapp/list/react": [
-                "../src/experimental/react"
+                "../src/react"
             ],
             "@legendapp/list/react-native": [
-                "../src/experimental/react-native"
+                "../src/react-native"
             ],
             "@legendapp/list/keyboard": [
                 "../src/integrations/keyboard"

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { defineConfig, type Options } from "tsup";
-import { checkGraph } from "./example-web/tests/experimental-bundle.mjs";
-import { experimentalProperties, mangleCache } from "./scripts/privateProperties";
+import { checkGraph } from "./example-web/tests/viewport-bundle.mjs";
+import { viewportProperties, mangleCache } from "./scripts/privateProperties";
 
 // Apply the same isolation check to the shipped graph as to the source benchmark.
 function guard(native: boolean): NonNullable<Options["esbuildPlugins"]>[number] {
@@ -15,7 +15,7 @@ function guard(native: boolean): NonNullable<Options["esbuildPlugins"]>[number] 
                 assert(metafile);
                 const name = native ? "react-native" : "react";
                 const root = Object.entries(metafile.outputs).find(
-                    ([, file]) => file.entryPoint === `src/experimental/${name}.ts`,
+                    ([, file]) => file.entryPoint === `src/${name}.ts`,
                 );
                 assert(root, `Missing independent ${name} entry`);
                 const [path, output] = root;
@@ -61,15 +61,15 @@ const external = [
 ];
 
 const webEntryPoints: Record<string, string> = {
-    "masonry-react": "src/experimental/masonry-react.ts",
-    react: "src/experimental/react.ts",
+    "masonry-react": "src/masonry-react.ts",
+    react: "src/react.ts",
 };
 
 const nativeEntryPoints = {
     animated: "src/integrations/animated.tsx",
     keyboard: "src/integrations/keyboard.tsx",
-    masonry: "src/experimental/masonry.ts",
-    "react-native": "src/experimental/react-native.ts",
+    masonry: "src/masonry.ts",
+    "react-native": "src/react-native.ts",
     reanimated: "src/integrations/reanimated.tsx",
     "section-list": "src/section-list/index.ts",
 };
@@ -98,7 +98,7 @@ export default defineConfig([
             dts: false,
             entry: development ? { "react.development": webEntryPoints.react } : webEntryPoints,
             esbuildOptions(options) {
-                Object.assign(options, experimentalProperties);
+                Object.assign(options, viewportProperties);
                 options.mangleCache = { ...mangleCache };
             },
             esbuildPlugins: [...specializePlatform(true)!, guard(false)],
@@ -115,7 +115,7 @@ export default defineConfig([
         dts: false,
         entry: nativeEntryPoints,
         esbuildOptions(options) {
-            Object.assign(options, experimentalProperties);
+            Object.assign(options, viewportProperties);
             options.mangleCache = { ...mangleCache };
             options.resolveExtensions = [".native.tsx", ".native.ts", ".tsx", ".ts", ".json"];
         },

@@ -1,11 +1,7 @@
 // Run after building the package.
 const checks = [
     ["bun", "test", "./__tests__/components/LegendList.package.cases.tsx"],
-    ["bun", "test", "./__tests__/components/LegendList.viewabilityInteraction.cases.tsx"],
-    ["bun", "test", "./__tests__/components/LegendList.measurementOwnership.cases.tsx"],
-    ["bun", "test", "./__tests__/components/LegendList.scrollbarMeasurements.cases.tsx"],
-    ["bun", "test", "./__tests__/components/LegendList.viewabilitySubscriptions.cases.tsx"],
-    ["bun", "test", "./__tests__/components/LegendList.viewabilityTiming.cases.tsx"],
+    ["bun", "test", "--isolate", "./__tests__/viewport"],
     ["bunx", "tsc", "--noEmit", "--project", "tsconfig.package-types.json"],
 ];
 let failed = false;

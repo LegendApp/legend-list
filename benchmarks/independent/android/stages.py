@@ -3,7 +3,7 @@
 
 usage: stages.py VIDEO.mp4 [--check WINDOWCHECK.txt] [--scale N] [--min-band PX] [--frames]
 
-scripts/experimental/native-window/index.js runs CASES in order. Each trial remounts with the status
+scripts/viewport/native-window/index.js runs CASES in order. Each trial remounts with the status
 label "Mount" (fling), then shows "Measuring" (scrollToIndex, growth, raw jumps). This reads the label
 from each frame, so every stage boundary comes from the recording itself:
   - the label's dark-pixel width relative to the list host decides Mount or Measuring;
@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from present import bands, magenta_rows, probe  # noqa: E402
 
-# Order and pacing copied from scripts/experimental/native-window/index.js.
+# Order and pacing copied from scripts/viewport/native-window/index.js.
 CASES = [("sync", "quiet"), ("rewrite", "quiet"), ("rewrite", "observer"),
          ("sync", "observer"), ("sync", "fallback"), ("rewrite", "fallback")]
 MOUNT_MIN_S = 2.8                 # fling wait(2800); the 600 ms lead can overlap cold-start paint

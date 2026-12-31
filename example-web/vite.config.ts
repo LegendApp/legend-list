@@ -30,7 +30,8 @@ export default defineConfig(({ command, mode }) => {
             alias: {
                 "@": path.resolve(__dirname, "../src"),
                 "@examples": path.resolve(__dirname, "../examples-shared"),
-                "@legendapp/list/react": path.resolve(__dirname, "../src/experimental/react.ts"),
+                "@legendapp/list/masonry-react": path.resolve(__dirname, "../src/masonry-react.ts"),
+                "@legendapp/list/react": path.resolve(__dirname, "../src/react.ts"),
             },
             // Deduplicate React to avoid multiple copies
             dedupe: ["react", "react-dom"],

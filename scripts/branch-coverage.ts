@@ -80,37 +80,8 @@ function runCoverage() {
         return log;
     };
     console.log("Collecting full-suite coverage...");
-    collect([]);
-    for (const file of [
-        "__tests__/hooks/useContainerMeasurement.web.cases.ts",
-        "__tests__/hooks/createResizeObserver.web.cases.ts",
-        "__tests__/core/measureContainersInLayoutEffect.native.test.ts",
-    ])
-        collect([`./${file}`]);
-
-    // These suites deliberately import a fresh LegendList module per scenario.
-    // Isolate each passing test so one module instance cannot overwrite another's
-    // counters in Bun's single-file coverage output. Assertions still run normally.
-    for (const file of [
-        "__tests__/components/LegendList.props.test.tsx",
-        "__tests__/components/LegendList.bootstrapInitialScroll.test.tsx",
-        "__tests__/components/LegendList.measurementOwnership.cases.tsx",
-        "__tests__/components/LegendList.scrollbarMeasurements.cases.tsx",
-        "__tests__/components/LegendList.viewabilitySubscriptions.cases.tsx",
-        "__tests__/components/LegendList.viewabilityInteraction.cases.tsx",
-        "__tests__/components/LegendList.viewabilityTiming.cases.tsx",
-    ]) {
-        const suiteLog = collect([`./${file}`]);
-        const names = [...suiteLog.matchAll(/^\(pass\) (.+?)(?: \[[\d.]+(?:ms|s)\])?$/gm)].map(
-            (match) => match[1].split(" > ").at(-1)!,
-        );
-        console.log(`Collecting ${names.length} isolated scenarios from ${file}...`);
-        for (const name of names) {
-            const pattern = `${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
-            const log = collect([`./${file}`, "--test-name-pattern", pattern]);
-            if (!/\b[1-9]\d* pass\b/.test(log)) throw new Error(`Coverage scenario did not execute: ${name}`);
-        }
-    }
+    collect(["--isolate"]);
+    collect(["./__tests__/viewport/Integrations.cases.tsx"]);
     const diff = run(["git", "diff", "--unified=0", base, "--", "src"]);
     const changed = parseChangedLines(diff);
     for (const file of run(["git", "ls-files", "--others", "--exclude-standard", "src"])

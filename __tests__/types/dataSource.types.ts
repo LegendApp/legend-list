@@ -1,6 +1,6 @@
-import type { DataSourceMutationBatch } from "@legendapp/list/react";
 import type { AnimatedLegendListDataSourceProps, AnimatedLegendListProps } from "../../src/integrations/reanimated";
 import type { SectionListProps } from "../../src/section-list/SectionList";
+import type { DataSourceMutationBatch } from "../../src/types.base";
 import type {
     LegendListDataSourceProps as NativeLegendListDataSourceProps,
     LegendListProps as NativeLegendListProps,

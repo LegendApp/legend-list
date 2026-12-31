@@ -1,6 +1,6 @@
 // Run with Bun against the web Viewport. This counts work, not renderer time.
 
-import { Viewport } from "@/experimental/Viewport";
+import { Viewport } from "@/viewport/Viewport";
 import assert from "node:assert/strict";
 
 const data = Array.from({ length: 10000 }, (_, i) => i);

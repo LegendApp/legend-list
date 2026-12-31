@@ -112,9 +112,9 @@ The fixture reads the target's position relative to the list with `measureInWind
 The [shared runner](./layout.ts) replays the same generated updates, height changes, keyboard transitions and navigation steps on web and native. Each step compares the reported scroll position to the physical offset and checks visible row identity, order, height and coverage. A failure records the seed, the operation prefix and a second measurement 25 frames later.
 
 ```sh
-node example-web/tests/experimental-layout.mjs
-LL_FUZZ_SEED=13 node example-web/tests/experimental-layout.mjs --reference
-LL_FUZZ_FIRST_SEED=25 LL_FUZZ_SEEDS=60 LL_FUZZ_STEPS=24 node example-web/tests/experimental-layout.mjs
+node example-web/tests/viewport-layout.mjs
+LL_FUZZ_SEED=13 node example-web/tests/viewport-layout.mjs --reference
+LL_FUZZ_FIRST_SEED=25 LL_FUZZ_SEEDS=60 LL_FUZZ_STEPS=24 node example-web/tests/viewport-layout.mjs
 node benchmarks/independent/native.mjs /path/to/fixture --layout
 ```
 

@@ -17,9 +17,12 @@ config.watchFolders = sharedRoots;
 config.resolver.nodeModulesPaths = [path.resolve(projectRoot, 'node_modules'), path.resolve(listRoot, 'node_modules')];
 const defaultResolveRequest = config.resolver.resolveRequest;
 const listEntrypoints = {
+    '@legendapp/list/animated': path.join(listRoot, 'integrations/animated'),
+    '@legendapp/list/masonry': path.join(listRoot, 'masonry'),
+    '@legendapp/list/masonry-react': path.join(listRoot, 'masonry-react'),
     '@legendapp/list/keyboard': path.join(listRoot, 'integrations/keyboard'),
-    '@legendapp/list/react': path.join(listRoot, 'experimental/react'),
-    '@legendapp/list/react-native': path.join(listRoot, 'experimental/react-native'),
+    '@legendapp/list/react': path.join(listRoot, 'react'),
+    '@legendapp/list/react-native': path.join(listRoot, 'react-native'),
     '@legendapp/list/reanimated': path.join(listRoot, 'integrations/reanimated'),
     '@legendapp/list/section-list': path.join(listRoot, 'section-list'),
 };

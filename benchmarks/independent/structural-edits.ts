@@ -2,7 +2,7 @@
 // through the viewport update, excluding document edits, React and host layout.
 import assert from "node:assert/strict";
 import { createDataSource } from "../../src/data-source";
-import { Viewport } from "../../src/experimental/Viewport";
+import { Viewport } from "../../src/viewport/Viewport";
 
 function replay(measured: number, active: number) {
     const ids = Array.from({ length: 20_000 }, (_, i) => String(i));

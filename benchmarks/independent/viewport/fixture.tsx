@@ -2,7 +2,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { Viewport } from "@/experimental/Viewport";
+import { Viewport } from "@/viewport/Viewport";
 import { Engine } from "./engine";
 
 declare const BASE: boolean;

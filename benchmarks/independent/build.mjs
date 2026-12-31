@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { checkGraph } from "../../example-web/tests/experimental-bundle.mjs";
+import { checkGraph } from "../../example-web/tests/viewport-bundle.mjs";
 
 export const base = "41babde852d3f0b4042819ae021791aeaf0f3210";
 export const esbuild = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
@@ -36,7 +36,7 @@ export function verify(metafile, directory, native, arm) {
     const files = Object.keys(metafile.inputs).map((p) => resolve(p));
     if (arm === "base") {
         assert.ok(files.includes(join(directory, "src", native ? "react-native.ts" : "react.ts")));
-        assert.ok(!files.some((file) => file.startsWith(resolve("src/experimental") + "/")));
+        assert.ok(!files.some((file) => file.startsWith(resolve("src") + "/")));
     } else {
         assert.ok(!files.some((file) => file.startsWith(directory + "/")));
         checkGraph(metafile, native, native);

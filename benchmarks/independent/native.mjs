@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { candidate } from "../../example-web/tests/experimental-bundle.mjs";
+import { candidate } from "../../example-web/tests/viewport-bundle.mjs";
 import { base, esbuild, production, reference, sha, verify } from "./build.mjs";
 
 const destination = process.argv[2];

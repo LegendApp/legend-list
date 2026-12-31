@@ -2,8 +2,7 @@ import path from "node:path";
 import pkg from "./package.json";
 import adapter from "./packages/synchronous-scroll/package.json";
 
-const experiment = process.argv.includes("--experimental");
-const DIST_DIR = path.resolve(experiment ? "scripts/experimental/dist" : "dist");
+const DIST_DIR = path.resolve("dist");
 const output = (file: string) => path.join(DIST_DIR, file);
 const REACT_DTS_FILE = output("react.d.ts");
 const RUNTIME_ENTRY_FILES = [
@@ -158,7 +157,7 @@ await assertIntegrationBundleIntegrity();
 
 const pkgOut = pkg as Record<string, any>;
 
-pkg.private = experiment;
+pkg.private = false;
 pkgOut.peerDependencies[adapter.name] = adapter.version;
 pkgOut.peerDependenciesMeta[adapter.name] = { optional: true };
 delete pkgOut.devDependencies;
