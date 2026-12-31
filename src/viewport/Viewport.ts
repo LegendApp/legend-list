@@ -1326,13 +1326,21 @@ export class Viewport<T> {
             const immediate =
                 isNative && inputs.recycleItems && inputs.hasItemLayoutAnimationInternal ? undefined : free;
             let next = this.allocated;
-            // Pair outgoing and incoming rows in the same order in either scroll direction.
-            for (const row of forward ? rows : [...rows].reverse())
-                if (row.slot < 0)
-                    row.slot =
-                        immediate?.get(row.type)?.pop() ??
-                        (isNative ? reclaim!(row.type) : this.take(row.type, true)) ??
-                        next++;
+            // Give every incoming row a chance to reuse its own type before another type takes its slot.
+            let unmatched: Row<T>[] | undefined;
+            for (const row of forward ? rows : [...rows].reverse()) {
+                if (row.slot >= 0) continue;
+                const slot =
+                    immediate?.get(row.type)?.pop() ?? (isNative ? reclaim!(row.type) : this.take(row.type, true));
+                if (slot !== undefined) row.slot = slot;
+                else if (isNative && reuse && this.released.size) {
+                    unmatched ??= [];
+                    unmatched.push(row);
+                } else row.slot = next++;
+            }
+            if (unmatched) {
+                for (const row of unmatched) row.slot = reclaim!(row.type, true) ?? next++;
+            }
             free.forEach((unused, type) => unused.forEach((slot) => this.discard(slot, type)));
             if (isNative && !this.split) trimAfterJump(this, rows.length);
             this.allocated = next;

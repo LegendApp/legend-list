@@ -5335,6 +5335,22 @@ test("keeps the first row active one million points from the end", () => {
     }
 });
 
+test("reserves a released message for a matching row later in the same window", () => {
+    const list = retainingList({
+        getItemType: (item) => (item === 10 ? "date" : item === 2 || item === 12 ? "message" : "image"),
+    });
+    try {
+        const message = list.cell(2)!.id;
+        list.onScroll(250);
+        expect(list.cell(2)!.id).toBe(message);
+        list.onScroll(500);
+        expect(list.cell(12)!.id).toBe(message);
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
 test("keeps a released native row mounted in place without any update until a compatible row reclaims it", () => {
     const list = retainingList();
     try {

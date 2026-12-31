@@ -303,7 +303,7 @@ export function releaseRows<T>(
     discard: (row: Row<T>) => void,
     reuse: boolean,
     edit: DataSourceMutationBatch | undefined,
-): ((type: string | undefined) => number | undefined) | undefined {
+): ((type: string | undefined, fallback?: boolean) => number | undefined) | undefined {
     const { inputs, released } = view;
     const android = inputs.synchronous === true && !inputs.ios;
     // Native vertical rows keep their content where it was until another row claims the slot.
@@ -324,8 +324,15 @@ export function releaseRows<T>(
         released.delete(row.key);
         return row.slot;
     }
-    return (type: string | undefined) =>
-        (android ? undefined : view.take(type)) ?? take(type) ?? view.take(type, true) ?? take(type, true);
+    return (type, fallback) => {
+        if (fallback) return take(type, true);
+        return (
+            (android ? undefined : view.take(type)) ??
+            take(type) ??
+            view.take(type, true) ??
+            (reuse ? undefined : take(type, true))
+        );
+    };
 }
 
 // Follow each released row into new data and inputs. A row that cannot be followed empties its slot.
