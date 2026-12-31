@@ -74,6 +74,7 @@ import MutableCellsFixture from "~/screens/fixtures/mutable-cells";
 import MvcpTestFixture from "~/screens/fixtures/mvcp-test";
 import NativeContentShrinkFixture from "~/screens/fixtures/native-content-shrink";
 import ProductShelfFixture from "~/screens/fixtures/product-shelf";
+import RowAboveGrowsFixture from "~/screens/fixtures/row-above-grows";
 import RTLHorizontalFixture from "~/screens/fixtures/rtl-horizontal";
 import ScrollRegressionQaFixture from "~/screens/fixtures/scroll-regression-qa";
 import SectionListFixedSizeFixture from "~/screens/fixtures/section-list-fixed-size";
@@ -422,6 +423,15 @@ export const FIXTURE_ROUTES: FixtureRouteDefinition[] = [
         kind: "fixture",
         slug: "end-anchor-resize",
         title: "End Anchor Resize",
+    },
+    {
+        component: RowAboveGrowsFixture,
+        description: "Grows a row above the last one while following the end with itemLayoutAnimation.",
+        groupKey: "chat",
+        groupTitle: "Chat & Keyboard",
+        kind: "fixture",
+        slug: "row-above-grows",
+        title: "Row Above Grows",
     },
     {
         component: ChatResizeOuterFixture,
