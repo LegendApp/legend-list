@@ -365,3 +365,22 @@ test("a page survives a width that mounts long after Android reports it", () => 
     expect(view.logical).toBe(4000);
     expect(view.scroll).toBe(4000);
 });
+
+test("a second jump replaces the layout retry already collected for this frame", () => {
+    const view = open(20, 50);
+    view.jump(4);
+    view.settle();
+    view.update(range(30), 50);
+    view.jump(22);
+    requestAnimationFrame(() => {
+        view.update(range(40), 50);
+        view.jump(32);
+        view.reportSize();
+    });
+    view.reportSize();
+    act(() => clock.advance(64));
+    view.reportScroll();
+    view.settle();
+    expect(view.logical).toBe(1600);
+    expect(view.scroll).toBe(1600);
+});

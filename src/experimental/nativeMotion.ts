@@ -129,10 +129,10 @@ export function nativeMotion<T>(
     // The lowest total since native last reported its size.
     let lowest = Infinity;
     let sent = 0;
-    let unmountedOffset: number | undefined;
-    let retry: number | undefined;
-    // A write waits for layout first, then for the native offset. Only one timeout owns it.
-    let writeTimer: ReturnType<typeof setTimeout> | undefined;
+    // Layout and timeout callbacks belong to one write. A replaced frame can still run.
+    type Pending = { offset: number; frame?: number; timer?: ReturnType<typeof setTimeout> };
+    let pendingWrite: Pending | undefined;
+    let confirmation: ReturnType<typeof setTimeout> | undefined;
     let retriedEnd: number | undefined;
     let confirmUntil = 0;
     const followsEnd = () =>
@@ -141,7 +141,7 @@ export function nativeMotion<T>(
     // If a delayed write undid an anchor shift, correct once after events stop.
     function confirmEnd(y: number) {
         if (v.confirmingEnd === undefined) return;
-        if (unmountedOffset !== undefined && (android || !fits(unmountedOffset))) return;
+        if (pendingWrite && (android || !fits(pendingWrite.offset))) return;
         if (v.atEnd) v.confirmingEnd = v.endOffset;
         const goal = v.confirmingEnd;
         clearWrite(true);
@@ -149,32 +149,31 @@ export function nativeMotion<T>(
             v.confirmingEnd = undefined;
             return;
         }
-        writeTimer = setTimeout(() => {
+        confirmation = setTimeout(() => {
             v.confirmingEnd = undefined;
             if (followsEnd() && goal === v.endOffset) {
                 retriedEnd = goal;
-                toEnd(send);
+                toEnd((offset) => send(offset));
             }
         }, 100);
     }
     function clearWrite(keepConfirmation = false) {
-        clearTimeout(writeTimer);
+        clearTimeout(confirmation);
         if (!keepConfirmation) v.confirmingEnd = undefined;
-        cancelFrame(retry);
-        retry = unmountedOffset = undefined;
+        clearTimeout(pendingWrite?.timer);
+        cancelFrame(pendingWrite?.frame);
+        pendingWrite = undefined;
         v.endWrite = false;
     }
     // Android runs a command before it mounts the width from the same commit. If the host then keeps its distance from
     // the right edge, a command needs the width of the commit before. Later resizes can mount before native reports any.
     let width = NaN;
     let previousWidth = NaN;
-    // Sizes are reported at commit. Only a scroll event with the new width shows that Android has mounted it.
     let unconfirmed = false;
-    let holds = 0;
+    let followDeadline = 0;
     function trackWidth() {
         const { total } = v.frame;
         if (abs(total - width) <= 1) return;
-        holds = 0;
         previousWidth = finite(extent) ? width : total;
         unconfirmed = !!v.keepsRight && finite(extent);
         width = total;
@@ -184,24 +183,23 @@ export function nativeMotion<T>(
         !controls.reversed &&
         finite(extent) &&
         max(abs(previousWidth - width), abs(extent - v.frame.total)) > 1;
-    // Write again after the last width mounts.
-    function hold(y: number) {
-        unmountedOffset = y;
-        clearTimeout(writeTimer);
-        writeTimer = setTimeout(
+
+    // The size event can precede the mount. Keep one bounded retry chain per destination.
+    function hold(y: number, attempt: number) {
+        const pending: Pending = { offset: y };
+        clearWrite(true);
+        pendingWrite = pending;
+        pending.timer = setTimeout(
             () => {
-                // Native has mounted the last width by now, or skipped a resize that was undone and has no report.
+                if (pendingWrite !== pending) return;
                 previousWidth = width;
                 clearWrite(true);
-                if (controls.active || y !== v.scroll) return;
-                send(y);
-                if (holds++ < (resizing() || unconfirmed ? 4 : 1)) hold(y);
-                else unconfirmed = false;
+                if (!controls.active && y === v.scroll) send(y, attempt + 1);
             },
-            holds ? 500 : 100,
+            attempt ? 500 : 100,
         );
     }
-    function send(y: number) {
+    function send(y: number, attempt = 0) {
         if (v.jump?.waiting) {
             v.jump.waiting = false;
             v.request = undefined;
@@ -219,7 +217,10 @@ export function nativeMotion<T>(
                 host = measured || host;
             });
             size = (resizing() ? previousWidth : v.frame.total) - host + v.height;
-            if ((resizing() || unconfirmed) && holds < 4) hold(y);
+            // An undone resize can leave one stale command even after the first retry.
+            const waiting = resizing() || unconfirmed;
+            if (waiting ? attempt < 5 : attempt === 1) hold(y, attempt);
+            else unconfirmed = false;
         }
         scrollTo(controls, y, false, size);
     }
@@ -272,11 +273,12 @@ export function nativeMotion<T>(
         return y + v.height <= extent + (android ? (owned ? v.trailing : 0) : (v.inputs.outside ?? 0)) + 1;
     }
     function afterLayout(y: number, mode?: "sent" | "shrink") {
-        unmountedOffset = y;
-        retry = requestAnimationFrame(() => {
+        pendingWrite ??= { offset: y };
+        const pending = pendingWrite;
+        pending.frame = requestAnimationFrame(() => {
             // Another callback in this frame can replace the write.
-            if (retry === undefined) return;
-            retry = undefined;
+            if (pendingWrite !== pending) return;
+            pending.frame = undefined;
             if (v.endWrite && v.atEnd) y = v.scroll;
             if (mode !== "shrink" && !fits(y)) return;
             clearWrite(true);
@@ -288,7 +290,7 @@ export function nativeMotion<T>(
         moved = true;
         const { total } = v.frame;
         // The command for this width has already run.
-        if (unmountedOffset === y && (v.jump?.waiting || (resizing() && abs(total - width) <= 1))) return;
+        if (pendingWrite?.offset === y && (v.jump?.waiting || (resizing() && abs(total - width) <= 1))) return;
         clearWrite();
         if (v.fling) return;
         if (retriedEnd !== y) retriedEnd = undefined;
@@ -298,10 +300,12 @@ export function nativeMotion<T>(
         }
         if (android) lowest = min(lowest, v.frame.total);
         if (!fits(y)) {
-            unmountedOffset = y;
+            const pending: Pending = { offset: y };
+            pendingWrite = pending;
             trackWidth();
             v.endWrite = !!(v.inputs.maintainScrollAtEnd && v.intent);
-            writeTimer = setTimeout(() => {
+            pending.timer = setTimeout(() => {
+                if (pendingWrite !== pending) return;
                 clearWrite();
                 if (android && y === v.scroll) send(y);
             }, 450);
@@ -321,7 +325,8 @@ export function nativeMotion<T>(
         extent = v.nativeSize = size;
         if (abs(size - v.frame.total) <= 1) width = previousWidth = v.frame.total;
         lowest = v.frame.total;
-        if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) afterLayout(unmountedOffset);
+        if (pendingWrite && pendingWrite.frame === undefined && fits(pendingWrite.offset))
+            afterLayout(pendingWrite.offset);
     }
     function waitFor(pending: () => boolean, resume: () => void) {
         controls.nextFrame(() => {
@@ -491,7 +496,6 @@ export function nativeMotion<T>(
         scrollTo(controls, to, true);
         wait(idle);
     }
-    let waitingSince = 0;
     // Follow the end without a tracked jump, so scroll callbacks keep running. The end can move before it lands.
     function follow() {
         if (v.glide) return;
@@ -499,10 +503,10 @@ export function nativeMotion<T>(
         // An inverted host is already at the native offset of the new end until the new width mounts.
         trackWidth();
         if (resizing() || unconfirmed) {
-            if (!waitingSince) waitingSince = timestamp();
-            if (timestamp() - waitingSince < 450) return queueEnd(true);
+            followDeadline ||= timestamp() + 450;
+            if (timestamp() < followDeadline) return queueEnd(true);
         }
-        waitingSince = 0;
+        followDeadline = 0;
         unconfirmed = false;
         const goal = v.destination(endTarget);
         function done(y = goal) {
@@ -538,6 +542,7 @@ export function nativeMotion<T>(
         });
     }
     function clearTimers() {
+        followDeadline = 0;
         v.glide = undefined;
         clearTimeout(timer);
         cancelFrame(followFrame);
@@ -571,7 +576,7 @@ export function nativeMotion<T>(
             retriedEnd = undefined;
             v.glide = undefined;
             // A jump can finish before native reports the width that its last write waits for.
-            if (v.keepsRight && unmountedOffset === v.scroll) v.confirmingEnd = undefined;
+            if (v.keepsRight && pendingWrite?.offset === v.scroll) v.confirmingEnd = undefined;
             else clearWrite();
             reveal?.();
         },
@@ -671,13 +676,13 @@ export function nativeMotion<T>(
                 if (aligning && atEnd && v.inputs?.ios && !horizontal && abs(content - v.frame.total) >= 1) return true;
             }
             // No write is waiting here, so the first event with the new width is enough for a follow of the end.
-            if (unmountedOffset === undefined && abs(e.contentSize?.[axis] - v.frame.total) <= 1) unconfirmed = false;
+            if (!pendingWrite && abs(e.contentSize?.[axis] - v.frame.total) <= 1) unconfirmed = false;
             // Mounting a new width moves the host. Only a drag is the reader's scroll until the last write lands.
-            if (v.keepsRight && unmountedOffset !== undefined) {
+            if (v.keepsRight && pendingWrite) {
                 if (controls.active || (distance < 1 && !resizing())) unconfirmed = false;
                 if (distance >= 1) {
                     if (!controls.active) {
-                        if (retry === undefined && !resizing()) afterLayout(unmountedOffset);
+                        if (pendingWrite.frame === undefined && !resizing()) afterLayout(pendingWrite.offset);
                         return true;
                     }
                     clearWrite(true);
@@ -689,10 +694,11 @@ export function nativeMotion<T>(
             const content = e.contentSize?.[axis];
             if (
                 android &&
-                unmountedOffset !== undefined &&
+                pendingWrite &&
                 (abs(y - sent) < 1 ||
                     (v.endWrite && distance >= 1) ||
-                    (abs(y + e.layoutMeasurement?.[axis] - content) < 1 && content < unmountedOffset + v.height - 1)) &&
+                    (abs(y + e.layoutMeasurement?.[axis] - content) < 1 &&
+                        content < pendingWrite.offset + v.height - 1)) &&
                 idle
             )
                 return true;
