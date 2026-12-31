@@ -287,4 +287,11 @@ describe("rtl horizontal coordinate helpers", () => {
         state.props.rtl = false;
         expect(toPhysicalHorizontalItemPosition(state, 200, 50, 1000)).toBe(200);
     });
+
+    it("treats negative iOS RTL offsets as end overscroll when peeking", () => {
+        Platform.OS = "ios";
+        state.horizontalRTLScrollType = "inverted";
+        expect(toLogicalHorizontalOffset(state, -20, 1000)).toBe(700);
+        expect(peekLogicalHorizontalOffset(state, -20, 700)).toBe(700);
+    });
 });
