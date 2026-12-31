@@ -12,8 +12,7 @@ import {
     View,
 } from "react-native";
 
-import { createDataSource, type DataSource, useDataSource } from "@/data-source";
-import { createMasonry } from "@/experimental/createMasonry";
+import { MasonryList } from "@legendapp/list/masonry";
 import {
     LegendList,
     type LegendListRef,
@@ -21,7 +20,8 @@ import {
     useListScrollSize,
     useRecyclingState,
     useSyncLayout,
-} from "@/experimental/react-native";
+} from "@legendapp/list/react-native";
+import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { AlwaysRenderConfig, SynchronousScrollControllerProps } from "@/types.base";
 import { expect, jest, spyOn, test } from "bun:test";
@@ -6232,7 +6232,7 @@ test("an explicit carousel height tolerates pixel rounding as its recycled paren
 test("iOS ignores superseded masonry scroll corrections until a drag takes over", () => {
     const previous = Platform.OS;
     Platform.OS = "ios";
-    const List = createMasonry(LegendList) as typeof LegendList;
+    const List = MasonryList;
     const ref = React.createRef<LegendListRef>();
     const data = Array.from({ length: 1000 }, (_, i) => i);
     const list = (columns: number) => (

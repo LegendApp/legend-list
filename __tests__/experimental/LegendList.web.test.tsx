@@ -1,6 +1,7 @@
 import * as React from "react";
 
-import { internal, LegendList, useIsLastItem } from "@/experimental/react";
+import { MasonryList } from "@legendapp/list/masonry-react";
+import { internal, LegendList, useIsLastItem } from "@legendapp/list/react";
 import { Pool, Slots } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
 import { type Row, Viewport } from "@/experimental/Viewport";
@@ -1722,4 +1723,36 @@ test("replacing every mounted key reads each previous row a bounded number of ti
     const previous = webWindow.previousRows(rows, false, true, true);
     for (let i = 0; i < rows.length; i++) expect(previous.get(`new-${i}`)).toBeUndefined();
     expect(reads).toBeLessThan(10 * rows.length);
+});
+
+test("web masonry uses two columns through the package entrypoint", () => {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        firstElementChild: mockListContent(),
+        scrollTop: 0,
+    });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <MasonryList
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    ref={ref}
+                    renderItem={({ item }) => <span>{item}</span>}
+                />,
+                { createNodeMock: mockNodes(host) },
+            );
+        });
+        act(() => {
+            void ref.current!.scrollToEnd({ animated: false });
+        });
+        expect(host.scrollTop).toBe(2300);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
 });

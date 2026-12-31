@@ -3,13 +3,12 @@ import "../setup";
 import * as React from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
 
-import * as candidate from "@/experimental/react-native";
+import * as candidate from "@legendapp/list/react-native";
 import type { LegendListRef } from "@/types.base";
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
 import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRenderer";
 
 function install() {
-    mock.module("@legendapp/list/react-native", () => ({ ...candidate }));
     registerReanimatedModuleMock({ ScrollView, useAnimatedRef: () => React.useRef(null), View });
     mock.module("react-native-keyboard-controller", () => ({
         KeyboardChatScrollView: ScrollView,
@@ -19,11 +18,11 @@ function install() {
 }
 install();
 beforeEach(install);
-const reanimated = await import("../../src/integrations/reanimated?independent");
+const reanimated = await import("@legendapp/list/reanimated");
 mock.module("@legendapp/list/reanimated", () => reanimated);
-const animated = await import("../../src/integrations/animated?independent");
-const keyboard = await import("../../src/integrations/keyboard?independent");
-const sections = await import("../../src/section-list/SectionList?independent");
+const animated = await import("@legendapp/list/animated");
+const keyboard = await import("@legendapp/list/keyboard");
+const sections = await import("@legendapp/list/section-list");
 const data = Array.from({ length: 100 }, (_, i) => String(i));
 
 const variants: Record<string, React.ElementType> = {
