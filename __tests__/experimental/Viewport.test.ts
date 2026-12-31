@@ -330,6 +330,41 @@ describe("experimental viewport", () => {
         expect(v.update({ observed: 55 }).rows.map((r) => r.index)).toEqual([1, 2, 3, 4, 5, 99]);
     });
 
+    test("reuses a web sticky window up to the section boundary in either direction", () => {
+        useWebHost();
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 600,
+            inputs: { ...inputs, drawDistance: 400, recycleItems: true, stickyHeaderIndices: [0, 20, 40, 60] },
+        });
+        const before = v.update({ observed: 1900 });
+        expect(v.update({ observed: 1999 })).toBe(before);
+        expect(v.activeStickyIndex).toBe(20);
+        const after = v.update({ observed: 2000 });
+        expect(after.rows.find((row) => row.sticky)?.index).toBe(40);
+        expect(v.update({ observed: 2010 })).toBe(after);
+        expect(v.update({ observed: 1999 }).rows.find((row) => row.sticky)?.index).toBe(20);
+    });
+
+    test("a web resize keeps slots and moves the next sticky boundary with the measured rows", () => {
+        useWebHost();
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 600,
+            inputs: { ...inputs, drawDistance: 400, recycleItems: true, stickyHeaderIndices: [0, 20, 40, 60] },
+        });
+        const frame = v.update({ observed: 1950 });
+        const row = frame.rows.find((r) => r.index === 39)!;
+        const resized = v.update({ frame, measurements: [[row, 70]] });
+        expect(resized.rows.map((r) => r.slot)).toEqual(frame.rows.map((r) => r.slot));
+        expect(resized.rows.find((r) => r.index === 40)?.top).toBe(2020);
+        expect(frame.rows.find((r) => r.index === 40)?.top).toBe(2000);
+        expect(v.update({ observed: 2019 }).rows.find((r) => r.sticky)?.index).toBe(20);
+        expect(v.update({ observed: 2020 }).rows.find((r) => r.sticky)?.index).toBe(40);
+    });
+
     test("reuses a native sticky frame until the header or buffered rows change", () => {
         const v = new Viewport<number>();
         v.drawLimit = Infinity;

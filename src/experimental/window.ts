@@ -84,14 +84,10 @@ export const drawBounds: typeof Native.drawBounds = (view, offset) => {
     const { inputs, height, drawLimit, geometry } = view;
     const requested = view.distance;
     const settled = drawLimit === Infinity && view.forward !== undefined && !view.request && !view.landing;
-    // A vertical list without sticky headers keeps a reserve, so small steps can reuse the window.
+    // A vertical list keeps a reserve, so small steps can reuse the window.
     // The initial window stays small. A draw distance that already covers both margins is never exceeded.
     const buffer = settled
-        ? compositorMargin(
-              requested,
-              height,
-              inputs.horizontal || inputs.stickyHeaderIndices?.length ? 0 : min(requested / 3, height / 4),
-          )
+        ? compositorMargin(requested, height, inputs.horizontal ? 0 : min(requested / 3, height / 4))
         : min(drawLimit ?? requested, requested);
     const bounds = settled ? { bottom: offset + height + buffer, top: offset - buffer } : view.bounds(offset, buffer);
     if (inputs.maintainScrollAtEnd && bounds.bottom > geometry.total)

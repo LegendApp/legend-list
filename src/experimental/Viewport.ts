@@ -154,6 +154,10 @@ class StickyHeaders {
         indices.forEach((i, n) => this.next.set(i, indices[n + 1] ?? Infinity));
     }
 
+    active<T>(store: Geometry<T>, offset: number) {
+        return this.indices[this.at(store, offset)] ?? -1;
+    }
+
     at<T>(store: Geometry<T>, offset: number) {
         const indices = this.indices;
         const started = (at: number) => store.offset(indices[at]) <= offset;
@@ -630,9 +634,6 @@ export class Viewport<T> {
 
     private measure(measurements: Measurement<T>[], anchor: number, follow?: boolean) {
         const { geometry, inputs, frame } = this;
-        let { end, start } = this;
-        // A row touching only the trailing edge can be outside the mounted range at zero overscan.
-        if (end > start && !frame.rows.some((row) => row.index === end)) end--;
         // After an absolute Android jump, first measurements can arrive from both windows.
         // Only resizes of already measured rows should move the destination.
         const absolute = isNative && this.seek !== undefined && !this.pin;
@@ -652,6 +653,12 @@ export class Viewport<T> {
                   (inputs.initialScrollAtEnd ||
                       bottomAlignedIndex(inputs.initialScrollIndex) === geometry.length - 1) &&
                   !this.needsRows());
+        // Only opening estimates need the visible range from before this batch.
+        const sample = !grid && inputs.estimateFromRows === "visible" && !geometry.sampled;
+        let start = sample || (gridAnchor && openingEnd) ? this.start : -1;
+        let end = sample ? this.end : -1;
+        // A row touching only the trailing edge can be outside the mounted range at zero overscan.
+        if (end > start && !frame.rows.some((row) => row.index === end)) end--;
         if (holdEnd) anchor = geometry.length;
         const oldTop = geometry.offset(anchor);
         let resized = 0;
@@ -754,7 +761,7 @@ export class Viewport<T> {
                     bottom > last.top &&
                     (last.index === geometry.length - 1 || bottom <= geometry.offset(last.index + 1)) &&
                     (headers ? this.startBuffered : rows[0].index) === geometry.at(top) &&
-                    (!headers || (headers.indices[headers.at(geometry, local)] ?? -1) === this.activeStickyIndex)
+                    (!headers || headers.active(geometry, local) === this.activeStickyIndex)
                 ) {
                     if (headers) this.overlap = -1;
                     this.scroll = offset;
@@ -1075,7 +1082,7 @@ export class Viewport<T> {
     }
 
     scrollWithin(offset: number, observed = false) {
-        const { inputs, height, scroll, drawLimit, distance } = this;
+        const { inputs, height, scroll, drawLimit, distance, headers } = this;
         const { rows, total } = this.frame;
         const step = abs(offset - scroll);
         if (
@@ -1083,7 +1090,7 @@ export class Viewport<T> {
             this.split ||
             step >= distance ||
             (observed && (drawLimit !== Infinity || (isNative && (inputs.numColumns ?? 1) > 1))) ||
-            inputs.stickyHeaderIndices?.length ||
+            (headers && (isNative || !observed || inputs.horizontal)) ||
             (!observed && inputs.alwaysRender) ||
             this.pin ||
             this.landing ||
@@ -1095,7 +1102,7 @@ export class Viewport<T> {
         )
             return false;
         const first = rows[0],
-            last = rows.at(-1 - this.pins)!;
+            last = headers ? headers.last : rows.at(-1 - this.pins);
         const top = offset - this.leading;
         // The host can advance another step before replacement rows commit.
         // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
@@ -1103,8 +1110,10 @@ export class Viewport<T> {
             ? max(inputs.alwaysRender ? distance : distance / 2, step + this.stride, scrollLookahead(this))
             : min(distance, drawLimit ?? Infinity) / 2;
         if (
+            !last ||
             top < first.top + (offset < scroll ? margin : 0) ||
-            top + height + (offset > scroll ? margin : 0) > last.top + this.geometry.size(last.index)
+            top + height + (offset > scroll ? margin : 0) > last.top + this.geometry.size(last.index) ||
+            (headers && headers.active(this.geometry, top) !== this.activeStickyIndex)
         )
             return false;
         // A delayed measurement above the reused window still needs native compensation.
@@ -1154,6 +1163,7 @@ export class Viewport<T> {
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
         const reuse = !change && previous.generation === this.generation;
         let retainedCount = 0;
+        let added = false;
         const forward = this.forward ?? !this.startsAtEnd;
         // Slots are a stack. List rows in reverse of the order we'll assign them.
         const available = previousRows(previous.rows, reuse, forward, !layout && !pin && !sticky?.length);
@@ -1172,6 +1182,7 @@ export class Viewport<T> {
                 rows.push(same ? retained : { ...retained, left, sticky: undefined, top: y });
                 return;
             }
+            added = true;
             const item = store.item(index);
             const key = store.key(index, item, true);
             // A released row that returns keeps its slot and mounted content.
@@ -1306,22 +1317,26 @@ export class Viewport<T> {
         )
             return previous;
 
-        const free = new Map<string | undefined, number[]>();
-        const reclaim = releaseRows(this, available, (row) => this.discard(row.slot, row.type, free), reuse, edit);
-        // Reanimated can still be moving the outgoing view. Give it a render without a row
-        // before assigning the slot to another key, as the original container pool does.
-        const immediate = isNative && inputs.recycleItems && inputs.hasItemLayoutAnimationInternal ? undefined : free;
-        let next = this.allocated;
-        // Pair outgoing and incoming rows in the same order in either scroll direction.
-        for (const row of forward ? rows : [...rows].reverse())
-            if (row.slot < 0)
-                row.slot =
-                    immediate?.get(row.type)?.pop() ??
-                    (isNative ? reclaim!(row.type) : this.take(row.type, true)) ??
-                    next++;
-        free.forEach((unused, type) => unused.forEach((slot) => this.discard(slot, type)));
-        if (isNative && !this.split) trimAfterJump(this, rows.length);
-        this.allocated = next;
+        // A resize can reposition every row without releasing or assigning a single slot.
+        if (isNative || added || rows.length !== previous.rows.length) {
+            const free = new Map<string | undefined, number[]>();
+            const reclaim = releaseRows(this, available, (row) => this.discard(row.slot, row.type, free), reuse, edit);
+            // Reanimated can still be moving the outgoing view. Give it a render without a row
+            // before assigning the slot to another key, as the original container pool does.
+            const immediate =
+                isNative && inputs.recycleItems && inputs.hasItemLayoutAnimationInternal ? undefined : free;
+            let next = this.allocated;
+            // Pair outgoing and incoming rows in the same order in either scroll direction.
+            for (const row of forward ? rows : [...rows].reverse())
+                if (row.slot < 0)
+                    row.slot =
+                        immediate?.get(row.type)?.pop() ??
+                        (isNative ? reclaim!(row.type) : this.take(row.type, true)) ??
+                        next++;
+            free.forEach((unused, type) => unused.forEach((slot) => this.discard(slot, type)));
+            if (isNative && !this.split) trimAfterJump(this, rows.length);
+            this.allocated = next;
+        }
         this.frame = { generation: this.generation, rows, total };
         return this.frame;
     }

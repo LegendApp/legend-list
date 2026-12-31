@@ -43,8 +43,14 @@ Reusing row objects alone leaves most of the React work intact. Retaining the wi
 
 ## Sticky headers
 
-Run `bun benchmarks/independent/viewport/sticky.ts` for a separate web Viewport model check. This subclass assumes only the fixed rows and sorted headers in the fixture. It keeps the previous frame while the active section stays the same and the rows still cover the 400 px margin. The trace includes five extra jumps. Every observation checks the active header, row and slot uniqueness, and coverage.
+Run `bun benchmarks/independent/viewport/sticky.ts` for a separate web Viewport model check. The trace exercises the current Viewport with fixed rows, sorted headers and a requested 400 px margin. The trace includes five extra jumps. Every observation checks the active header, row and slot uniqueness, and coverage.
 
-With a header every 20 rows, v4 changed frames 173 times with 31 rows at peak. Reuse alone reduced changes to 149. Adding 50 px on each side gave 77 changes and 33 peak rows. Adding 100 px gave 54 and 35. At the same 100 px extra, v4 still changed frames 173 times. Increasing the reserve to 133⅓ px gave 52 changes with 36 peak rows. The 100 px case also passed with headers every 5 and 100 rows (62 and 52 changes respectively).
+In the original experiment at 243b5aa5b, with a header every 20 rows, v4 changed frames 173 times with 31 rows at peak. Reuse alone reduced changes to 149. Adding 50 px on each side gave 77 changes and 33 peak rows. Adding 100 px gave 54 and 35. At the same 100 px extra, v4 still changed frames 173 times. Increasing the reserve to 133⅓ px gave 52 changes with 36 peak rows. The 100 px case also passed with headers every 5 and 100 rows (62 and 52 changes respectively).
 
-Frame changes count model work. Test actual sticky positioning, variable heights, pins, header offsets and native fallback behavior before applying this policy to a renderer.
+The integrated web implementation uses the same reserve and directional margin as ordinary vertical lists. With headers every 5, 20 and 100 rows, it changed frames 62, 53 and 51 times respectively, with 34, 36 and 36 rows at peak. These counts measure model work. They do not measure paint or native performance.
+
+## Integrated resize changes
+
+Against 93635c5d5 in Chrome 158, each sample summed the timed portions of 30 calls to the v4 batch fixture (9,000 deliveries). With the original first, medians were 19.7 ms original and 17.4 ms updated. Reversing order gave 16.7 ms updated and 19.2 ms original. Both produced 300 changed frames per call and finished at offset 10026. Ordinary scrolling still produced 46 changes. The isolated web Viewport went from 14,953 to 15,018 gzip bytes.
+
+In a separate instrumented call including setup, Geometry.at calls fell from 2,112 to 1,209 and releaseRows calls from 302 to 2. Once the opening estimate is settled, the batch can skip the old visible range. When every mounted web row retains its slot, only the positions need updating.

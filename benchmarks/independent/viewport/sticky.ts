@@ -8,45 +8,15 @@ const margin = 400;
 const height = 600;
 const pitch = 50;
 
-class SectionWindow extends Viewport<number> {
-    override scrollWithin(offset: number, observed = false) {
-        const { headers, geometry, frame, leading } = this;
-        const first = frame.rows[0];
-        const last = headers?.last;
-        const local = offset - leading;
-        if (
-            observed &&
-            this.drawLimit === Infinity &&
-            !this.split &&
-            !this.landing &&
-            !this.fling &&
-            headers &&
-            first &&
-            last &&
-            Math.abs(offset - this.scroll) < margin &&
-            offset >= 0 &&
-            offset <= this.endOffset &&
-            (first.index === 0 || first.top <= local - margin) &&
-            (last.index === geometry.length - 1 || last.top + geometry.size(last.index) >= local + height + margin) &&
-            headers.indices[headers.at(geometry, local)] === this.activeStickyIndex
-        ) {
-            this.scroll = offset;
-            this.overlap = -1;
-            return true;
-        }
-        return super.scrollWithin(offset, observed);
-    }
-}
-
-function trace(Engine: typeof Viewport<number>, extra: number, interval: number) {
-    const view = new Engine();
+function trace(interval: number) {
+    const view = new Viewport<number>();
     view.drawLimit = Infinity;
     const stickyHeaderIndices = data.filter((i) => i % interval === 0);
     view.update({
         height,
         inputs: {
             data,
-            drawDistance: margin + extra,
+            drawDistance: margin,
             estimatedItemSize: pitch,
             getFixedItemSize: () => pitch,
             recycleItems: true,
@@ -79,13 +49,4 @@ function trace(Engine: typeof Viewport<number>, extra: number, interval: number)
     return { changes, mean: +(volume / (steps.length + 5)).toFixed(1), peak };
 }
 
-for (const interval of [5, 20, 100]) {
-    for (const extra of [0, pitch, 2 * pitch, margin / 3]) {
-        console.log({
-            base: trace(Viewport, extra, interval),
-            extra,
-            interval,
-            reuse: trace(SectionWindow, extra, interval),
-        });
-    }
-}
+for (const interval of [5, 20, 100]) console.log({ interval, ...trace(interval) });
