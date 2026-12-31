@@ -5335,6 +5335,19 @@ test("keeps the first row active one million points from the end", () => {
     }
 });
 
+test("keeps a recycled native row mounted when the next item has another type", () => {
+    const list = retainingList({ getItemType: (item) => String(Math.floor(item / 5)) });
+    try {
+        const first = list.cells().map(({ id }) => id);
+        list.onScroll(250);
+        list.onScroll(500);
+        expect(first).toContain(list.cell(10)!.id);
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
 test("reserves a released message for a matching row later in the same window", () => {
     const list = retainingList({
         getItemType: (item) => (item === 10 ? "date" : item === 2 || item === 12 ? "message" : "image"),

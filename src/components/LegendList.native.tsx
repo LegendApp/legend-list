@@ -915,7 +915,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     epsilon={rowEpsilon}
                     h={!!h}
                     inferCross={controls.inferCross && !multi}
-                    key={props.recycleItems && !(driver && "offset" in driver) ? row.type : row.key}
+                    key={props.recycleItems && !(driver && "offset" in driver) ? undefined : row.key}
                     // Fabric can keep the old native transform when an Animated header changes identity.
                     moving={!!custom && controls.moving}
                     outer={rowOuter}
