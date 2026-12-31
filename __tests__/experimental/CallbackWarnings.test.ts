@@ -59,6 +59,15 @@ test("groups fixed size and item type changes without suppressing a new layout",
         expect(messages[0]).toContain("getItemType");
     });
 });
+test("key changes do not report a scan of an unchanged grid", () => {
+    warnings((messages) => {
+        const grid = { ...base, numColumns: 2, overrideItemLayout: () => {} };
+        const { update } = list(grid);
+        for (let i = 0; i < 3; i++) update({ ...grid, keyExtractor: (n) => String(n) });
+        expect(messages).toEqual([]);
+    });
+});
+
 test("span warnings reflect actual grid packing", () => {
     warnings((messages) => {
         for (const numColumns of [1, 2]) {

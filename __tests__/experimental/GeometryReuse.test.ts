@@ -42,6 +42,27 @@ test("equivalent fixed sizes keep the cache but later lookups use the new type a
     expect(v.geometry.known(8500)).toBe(85);
 });
 
+test("changing only keys skips grid packing, while replacement data still validates spans", () => {
+    let calls = 0;
+    const grid = {
+        ...base,
+        numColumns: 3,
+        overrideItemLayout(layout: { span?: number }, n: number) {
+            calls++;
+            layout.span = n < 0 ? 2 : 1;
+        },
+    };
+    const { v, update, original } = setup(grid);
+    calls = 0;
+    update({ ...grid, keyExtractor: (n) => String(n) });
+    expect(v.geometry).toBe(original);
+    expect(calls).toBe(0);
+    const edited = data.slice();
+    edited[9000] = -1;
+    update({ ...grid, data: edited });
+    expect(v.geometry.span(9000)).toBe(2);
+});
+
 test("inline spans preserve identical packing but recheck the entire grid", () => {
     const grid = { ...base, numColumns: 3, overrideItemLayout: () => {} };
     const { v, update, original } = setup(grid);

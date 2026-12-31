@@ -3,7 +3,7 @@ import type { DataSourceOperation } from "@/types.base";
 import { isNative } from "./host";
 import { abs, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
-import { differs, layoutSize, sameValues } from "./validation";
+import { differs, layoutSize, sameValues, spansChanged } from "./validation";
 
 type SavedRow = [index: number, size: number, item: unknown, last: boolean, inputs: unknown[]];
 const saved = new WeakMap<object, Map<string, SavedRow>>();
@@ -164,7 +164,7 @@ export class Geometry<T> {
             (this.columns > 1 && (!packing || !next.overrideItemLayout))
         )
             return false;
-        if (packing) {
+        if (packing && spansChanged(before, next)) {
             for (let i = 0; i < data.length; i++) {
                 const layout: { span?: number } = {};
                 const item = data[i];

@@ -48,6 +48,14 @@ type Options<T> = ListProps<T> & {
     useWindowScroll?: boolean;
 };
 
+export function spansChanged<T>(before: ListInputs<T>, next: ListInputs<T>) {
+    return (
+        before.data !== next.data ||
+        before.overrideItemLayout !== next.overrideItemLayout ||
+        before.extraData !== next.extraData
+    );
+}
+
 // Keep development-only messages out of the production entry points.
 export const diagnostics = (
     typeof __DEV__ !== "undefined"
@@ -129,7 +137,10 @@ export const diagnostics = (
           },
           rebuild<T>(view: Viewport<T>, before: ListInputs<T>, length: number, cached: number, reused: boolean) {
               const next = view.inputs;
-              const packed = next.overrideItemLayout && (next.numColumns ?? 1) > 1 ? length : 0;
+              const packed =
+                  next.overrideItemLayout && (next.numColumns ?? 1) > 1 && (!reused || spansChanged(before, next))
+                      ? length
+                      : 0;
               // With unchanged data, only callbacks that define the cached result require a scan.
               const recheck = next.getFixedItemSize
                   ? before.getFixedItemSize !== next.getFixedItemSize || before.getItemType !== next.getItemType
