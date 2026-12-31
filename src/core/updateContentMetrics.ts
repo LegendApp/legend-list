@@ -26,7 +26,6 @@ function shouldAdjustForHeaderSizeChange(ctx: StateContext, previousHeaderSize: 
     const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
 
     return (
-        Platform.isWeb &&
         props.maintainVisibleContentPosition.size &&
         didContainersLayout &&
         didFinishInitialScroll &&
