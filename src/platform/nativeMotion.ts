@@ -230,9 +230,34 @@ export function nativeMotion<T>(
     // When an RTL content view first lays out, React Native moves the scroll view to its right edge
     // (adjustPositionForContentChangeRTL), so an offset sent before that never lands. The scroll
     // event of that move is the first sign that the content is mounted. Send the offset then.
+    // Content that isn't wider than the host can't move, so it never reports.
     const startsAtRight = () => android && v.keepsRight && !controls.reversed;
+    const awaitsReport = () => startsAtRight() && !reported && v.frame.total > v.height + 1;
     let reported = false;
+    let reportedAt: number | undefined;
+    let confirmed = false;
     let held = false;
+    let reportFrame: number | undefined;
+    function waitForReport() {
+        if (reportFrame !== undefined) return;
+        let frames = 0;
+        const next = () => {
+            reportFrame = undefined;
+            if (reported) return;
+            // Frames only run while JS is free, and a report already on its way is handled before the next
+            // frame. So 30 frames without one means none is coming: send as before instead of waiting.
+            if (++frames < 30) reportFrame = requestAnimationFrame(next);
+            else {
+                reported = true;
+                reportedAt = timestamp();
+                if (held) {
+                    held = false;
+                    send(v.scroll);
+                }
+            }
+        };
+        reportFrame = requestAnimationFrame(next);
+    }
     function waitForInitial(show: () => void, seed?: number) {
         let deadline = timestamp() + 450;
         let goal = v.scroll;
@@ -240,15 +265,14 @@ export function nativeMotion<T>(
         let waited = false;
         function check() {
             // Nothing can land before the first report, however long rendering the rows takes.
-            if (startsAtRight()) {
-                if (!reported) {
-                    startup = requestAnimationFrame(check);
-                    return;
-                }
-                if (!waited) {
-                    waited = true;
-                    deadline = timestamp() + 450;
-                }
+            if (awaitsReport()) {
+                waitForReport();
+                startup = requestAnimationFrame(check);
+                return;
+            }
+            if (reportedAt !== undefined && !waited) {
+                waited = true;
+                deadline = reportedAt + 450;
             }
             ticks = goal === v.scroll ? ticks + 1 : 1;
             goal = v.scroll;
@@ -268,11 +292,11 @@ export function nativeMotion<T>(
                 nudged = false;
                 send(goal);
             } else if (done || timestamp() >= deadline) return reveal?.();
-            else if (android && ticks === 3 && !startsAtRight()) {
+            else if (android && ticks === 3 && !confirmed) {
                 // Move away first so Android reports a retry at the current offset.
                 nudged = true;
                 send(goal >= 2 ? goal - 2 : goal + 2);
-            } else if (ticks === 4 && !startsAtRight()) send(goal);
+            } else if (ticks === 4 && !confirmed) send(goal);
             startup = requestAnimationFrame(check);
         }
         let startup = requestAnimationFrame(check);
@@ -306,8 +330,9 @@ export function nativeMotion<T>(
     }
     function write(y: number) {
         // React Native's first layout lands on offset zero. The first report sends any other offset.
-        if (startsAtRight() && !reported) {
+        if (awaitsReport()) {
             held = abs(y) >= 1;
+            waitForReport();
             return;
         }
         moved = true;
@@ -660,6 +685,8 @@ export function nativeMotion<T>(
                 clearWrite();
                 subscription.remove();
                 clearTimers();
+                cancelFrame(reportFrame);
+                reportFrame = undefined;
             };
         },
         mountedSize,
@@ -671,7 +698,8 @@ export function nativeMotion<T>(
         },
         scroll(y: number, event: ScrollEvent) {
             if (startsAtRight() && !reported) {
-                reported = true;
+                reported = confirmed = true;
+                reportedAt = timestamp();
                 // Without an offset to deliver, this event is the reader's own scroll.
                 if ((held || reveal) && abs(y - v.scroll) >= 1) {
                     held = false;
