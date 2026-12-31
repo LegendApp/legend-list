@@ -26,6 +26,7 @@ export function maybeUpdateAnchoredEndSpace(ctx: StateContext) {
 
         if (anchorIndex >= 0 && anchorIndex < data.length && state.scrollLength > 0) {
             nextAnchorKey = getId(state, anchorIndex);
+            const anchorIsLast = anchorIndex === data.length - 1;
             let contentBelowAnchor = 0;
             let hasUnknownTailSize = false;
 
@@ -33,7 +34,10 @@ export function maybeUpdateAnchoredEndSpace(ctx: StateContext) {
                 const size = getKnownOrFixedItemSize(ctx, index);
                 const effectiveSize =
                     index === anchorIndex && anchorMaxSize !== undefined
-                        ? Math.min(size || 0, Math.max(0, anchorMaxSize))
+                        ? Math.min(
+                              Math.max(0, (size ?? 0) - (anchorIsLast ? ctx.scrollAxisGap : 0)),
+                              Math.max(0, anchorMaxSize),
+                          )
                         : size;
 
                 if (size === undefined) {
@@ -45,7 +49,8 @@ export function maybeUpdateAnchoredEndSpace(ctx: StateContext) {
                 }
             }
 
-            contentBelowAnchor = Math.max(0, contentBelowAnchor - ctx.scrollAxisGap);
+            if (!anchorIsLast || anchorMaxSize === undefined)
+                contentBelowAnchor = Math.max(0, contentBelowAnchor - ctx.scrollAxisGap);
             contentBelowAnchor += (ctx.values.get("footerSize") || 0) + getStylePaddingEnd(state.props);
             // Ready means we've processed this valid anchor and all tail items that affect
             // anchored end-space math have authoritative sizes.
