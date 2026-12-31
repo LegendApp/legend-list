@@ -9,7 +9,7 @@ import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { beginReachedEdgeUserScroll } from "@/utils/edgeReachedGate";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
-import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
+import { INITIAL_DRAW_DISTANCE, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
@@ -208,6 +208,9 @@ export function updateScroll(
             state.pendingNativeMVCPAdjust = undefined;
             state.userScrollAnchorReset = { keys: new Set() };
             state.scheduledWork.cancel("mvcpRecalculate");
+            if (peek$(ctx, "readyToRender") && state.props.drawDistance > INITIAL_DRAW_DISTANCE) {
+                state.drawDistanceLimit = INITIAL_DRAW_DISTANCE;
+            }
             if (options?.fromLayoutClamp) runCalculateItems();
             else flushSync(runCalculateItems);
             if (peek$(ctx, "readyToRender")) scheduleFullDrawDistancePrewarm(ctx);
