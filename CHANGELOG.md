@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix: Short end-aligned lists in `KeyboardAwareLegendList` move up once instead of twice when the keyboard opens. With `keyboardLiftBehavior="never"` they stay in place. #599
+
 - Fix: A web list that scrolls just before Suspense or `Activity` hides it no longer comes back blank. #649
 - Fix: On web, `paddingHorizontal`, `paddingVertical`, `marginHorizontal` and `marginVertical` now work in the list, content, header and footer styles. #629 #632
 - Fix: Web lists place the first row below padding set on the header itself, and keep the right content padding when it changes after mount. #632
