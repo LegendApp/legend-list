@@ -6344,15 +6344,77 @@ test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
             );
         act(() => clock.advance(48));
         if (count === 20) {
+            // React Native's first layout moves an RTL host to its right edge, which is index zero.
+            // Nothing needs to be sent. The list waits for that report.
             expect(opacities()).toContain(0);
-            // At density 2.5 a one-point nudge can round to less than the reveal tolerance.
-            scroll(Math.round(writes.at(-1)! * 2.5) / 2.5);
-            expect(opacities()).toContain(0);
-            act(() => clock.advance(16));
-            expect(writes.at(-1)).toBe(700);
             scroll(700);
         }
+        expect(writes).toEqual([]);
         expect(opacities()).not.toContain(0);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("opens Android RTL at an index with one scroll after the first native report, however late it comes", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let tree!: ReactTestRenderer;
+    const writes: number[] = [];
+    let surface!: ScrollViewProps;
+    const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+        surface = props;
+        React.useImperativeHandle(ref, () => ({
+            measure: (read: (x: number, y: number, width: number, height: number) => void) => read(0, 0, 300, 300),
+            scrollTo: ({ x }: { x: number }) => writes.push(x),
+        }));
+        return <View>{props.children}</View>;
+    });
+    const opacities = () =>
+        tree.root
+            .findAll((node) => node.type === View && node.props.style?.opacity !== undefined)
+            .map((node) => node.props.style.opacity);
+    const scroll = (x: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x, y: 0 },
+                    contentSize: { height: 300, width: 1000 },
+                    layoutMeasurement: { height: 300, width: 300 },
+                },
+            } as any),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    horizontal
+                    initialScrollIndex={10}
+                    keyExtractor={String}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    rtl
+                />,
+            );
+        });
+        // Slow rows can delay every frame. A command sent before the content lays out is lost, so nothing is sent yet.
+        act(() => clock.advance(2000));
+        expect(writes).toEqual([]);
+        expect(opacities()).toContain(0);
+        // The first layout moves the host to its right edge (native 700, index zero).
+        scroll(700);
+        // Logical 500 is native 1000 - 300 - 500.
+        expect(writes).toEqual([200]);
+        expect(opacities()).toContain(0);
+        scroll(200);
+        expect(opacities()).not.toContain(0);
+        expect(writes).toEqual([200]);
     } finally {
         act(() => tree?.unmount());
         clock.restore();

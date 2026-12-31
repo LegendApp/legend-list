@@ -227,11 +227,29 @@ export function nativeMotion<T>(
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
     let nudged = false;
+    // When an RTL content view first lays out, React Native moves the scroll view to its right edge
+    // (adjustPositionForContentChangeRTL), so an offset sent before that never lands. The scroll
+    // event of that move is the first sign that the content is mounted. Send the offset then.
+    const startsAtRight = () => android && v.keepsRight && !controls.reversed;
+    let reported = false;
+    let held = false;
     function waitForInitial(show: () => void, seed?: number) {
-        const deadline = timestamp() + 450;
+        let deadline = timestamp() + 450;
         let goal = v.scroll;
         let ticks = 0;
+        let waited = false;
         function check() {
+            // Nothing can land before the first report, however long rendering the rows takes.
+            if (startsAtRight()) {
+                if (!reported) {
+                    startup = requestAnimationFrame(check);
+                    return;
+                }
+                if (!waited) {
+                    waited = true;
+                    deadline = timestamp() + 450;
+                }
+            }
             ticks = goal === v.scroll ? ticks + 1 : 1;
             goal = v.scroll;
             const end = v.inputs.initialScrollAtEnd && v.intent;
@@ -250,11 +268,11 @@ export function nativeMotion<T>(
                 nudged = false;
                 send(goal);
             } else if (done || timestamp() >= deadline) return reveal?.();
-            else if (android && ticks === 3) {
+            else if (android && ticks === 3 && !startsAtRight()) {
                 // Move away first so Android reports a retry at the current offset.
                 nudged = true;
                 send(goal >= 2 ? goal - 2 : goal + 2);
-            } else if (ticks === 4) send(goal);
+            } else if (ticks === 4 && !startsAtRight()) send(goal);
             startup = requestAnimationFrame(check);
         }
         let startup = requestAnimationFrame(check);
@@ -287,6 +305,11 @@ export function nativeMotion<T>(
         });
     }
     function write(y: number) {
+        // React Native's first layout lands on offset zero. The first report sends any other offset.
+        if (startsAtRight() && !reported) {
+            held = abs(y) >= 1;
+            return;
+        }
         moved = true;
         const { total } = v.frame;
         // The command for this width has already run.
@@ -647,6 +670,16 @@ export function nativeMotion<T>(
             }
         },
         scroll(y: number, event: ScrollEvent) {
+            if (startsAtRight() && !reported) {
+                reported = true;
+                // Without an offset to deliver, this event is the reader's own scroll.
+                if ((held || reveal) && abs(y - v.scroll) >= 1) {
+                    held = false;
+                    send(v.scroll);
+                    return true;
+                }
+                held = false;
+            }
             // A late receipt must not cancel the return from the opening nudge.
             if (nudged) return true;
             if (!reveal) confirmEnd(y);
