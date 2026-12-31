@@ -614,4 +614,64 @@ describe("mvcp helpers", () => {
             requestAdjustSpy.mockRestore();
         }
     });
+
+    it.each([
+        {
+            alignItemsAtEnd: true,
+            anchor: undefined,
+            expectedScroll: 250,
+            label: "defaults to the last visible item when alignItemsAtEnd and maintainScrollAtEnd are enabled",
+            maintainScrollAtEnd: true,
+        },
+        {
+            alignItemsAtEnd: true,
+            anchor: "start" as const,
+            expectedScroll: 200,
+            label: "anchors on the first visible item when anchor is explicitly start",
+            maintainScrollAtEnd: true,
+        },
+        {
+            alignItemsAtEnd: false,
+            anchor: "end" as const,
+            expectedScroll: 250,
+            label: "anchors on the last visible item when anchor is explicitly end",
+            maintainScrollAtEnd: false,
+        },
+    ])("$label", ({ alignItemsAtEnd, anchor, expectedScroll, maintainScrollAtEnd }) => {
+        Platform.OS = "ios";
+        const ids = ["a", "b", "c", "d"];
+        const ctx = createMockContext(
+            {
+                totalSize: 500,
+            },
+            {
+                didContainersLayout: true,
+                idCache: ids,
+                idsInView: ["b", "c"],
+                indexByKey: new Map(ids.map((key, index) => [key, index])),
+                positions: [0, 100, 200, 300],
+                props: {
+                    alignItemsAtEnd,
+                    data: ids,
+                    estimatedItemSize: 100,
+                    keyExtractor: (item: string) => item,
+                    maintainScrollAtEnd,
+                    maintainVisibleContentPosition: normalizeMaintainVisibleContentPosition({
+                        anchor,
+                        data: true,
+                        size: true,
+                    }),
+                },
+                scroll: 200,
+                scrollLength: 200,
+            },
+        );
+        const adjust = prepareMVCP(ctx, false, "item-size");
+        // Simulate an item above the last visible row ("b") growing by 50px, pushing "c" from 200 to 250
+        setLayoutValue(ctx.state, "positions", 2, 250);
+        setLayoutValue(ctx.state, "positions", 3, 350);
+        adjust?.();
+        expect(ctx.state.scroll).toBe(expectedScroll);
+        ctx.state.scheduledWork.dispose();
+    });
 });
