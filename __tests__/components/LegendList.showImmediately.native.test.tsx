@@ -20,7 +20,7 @@ it("mounts visible fixed rows at their final positions before Fabric layout", as
         list.mount();
         expect(list.firstCommit()).toEqual(positions(0, 3));
         expect(list.state().lastLayout).toBeUndefined();
-        expect(JSON.stringify(list.tree())).toContain('"opacity":1');
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: 0 }]);
         list.layout(0);
         expect(list.state().lastLayout).toBeUndefined();
         expect(list.rows()).toEqual(list.firstCommit());
@@ -285,7 +285,7 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         list.tick();
         const ctx = list.context();
         const { state } = ctx;
-        expect(list.nativeContentStyle()?.opacity).toBe(1);
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: 0 }]);
         expect(state.startNoBuffer).toBe(0);
         expect(peek$(ctx, "activeStickyIndex")).toBe(0);
         expect(state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
@@ -454,7 +454,7 @@ it("retries a measured initial index with viewOffset before revealing it", async
         const seed = list.offset();
         expect(seed).toBe(137);
         list.layout(150);
-        expect(list.nativeContentStyle()?.opacity).toBe(0);
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: -100000 }]);
         expect(list.scrollWrites).toEqual([]);
 
         const heights = [40, 70, 55, 65, 90, 60, 45, 70, 60, 50];
@@ -469,11 +469,11 @@ it("retries a measured initial index with viewOffset before revealing it", async
 
         for (let frame = 0; frame < 8 && list.scrollWrites.length === writesBeforeResize; frame++) list.tick();
         expect(list.scrollWrites.slice(writesBeforeResize)).toEqual([207]);
-        expect(list.nativeContentStyle()?.opacity).toBe(0);
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: -100000 }]);
         list.emitScroll(list.offset());
         list.tick();
 
-        expect(list.nativeContentStyle()?.opacity).toBe(1);
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: 0 }]);
         expect(list.state().scroll).toBe(207);
         expect(list.state().sizesKnown.get("4")).toBe(130);
         const targetTop = list.rows().find(([key]) => key === "4")?.[1];
@@ -500,7 +500,7 @@ it("lets a drag take over from a silent Android initial-scroll retry", async () 
         for (let frame = 0; frame < 8 && list.scrollWrites.length < 2; frame++) list.tick();
         // The measured destination is 157px. Android nudges by 1px when the dispatch is silent.
         expect(list.scrollWrites).toEqual([157, 156]);
-        expect(list.nativeContentStyle()?.opacity).toBe(0);
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: -100000 }]);
 
         list.emitScroll(156, "onScrollBeginDrag");
         list.emitScroll(425);
@@ -509,7 +509,7 @@ it("lets a drag take over from a silent Android initial-scroll retry", async () 
         for (let frame = 0; frame < 8; frame++) list.tick();
 
         expect(list.scrollWrites).toEqual([157, 156]);
-        expect(list.nativeContentStyle()?.opacity).toBe(1);
+        expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: 0 }]);
         expect(list.state().scroll).toBe(475);
         expect(list.rows().filter(([, top]) => top! > 425 && top! < 625)).toEqual([
             ["8", 440],
@@ -832,11 +832,11 @@ it.each([true, false])(
             expect(effects).toEqual([
                 { committedData: true, extraData: "incoming", knownSize: keyed ? 80 : undefined, nextPosition: 80 },
             ]);
-            expect(list.nativeContentStyle()?.opacity).toBe(1);
+            expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: 0 }]);
 
             list.measureRows(() => 60);
             expect(list.ref.current?.getState().positionAtIndex(1)).toBe(60);
-            expect(list.nativeContentStyle()?.opacity).toBe(1);
+            expect(list.nativeContentStyle()?.transform).toEqual([{ translateX: 0 }]);
         } finally {
             list.unmount();
         }
