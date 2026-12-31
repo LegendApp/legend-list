@@ -256,7 +256,7 @@ Performance testing is complete with gaps. The Android memory difference, draw i
 
 #### Consumer migration
 
-The [list types](../src/experimental/collectionTypes.ts) accept a single handle from [`createDataSource` or `useDataSource`](../src/data-source.ts). Arrays use `data`. For [caller-owned storage](data-source.md#storage-you-already-own), supply `getLength`, `getItem` and `getKey`. The factory manages revisions, subscriptions and batching. Existing hand-written sources still fail the [type check](../__tests__/experimental/collection.types.tsx) even if a JavaScript swap works.
+The [list types](https://github.com/LegendApp/legend-list/blob/2e8813b7815bc877df860f18f6116f1b21c639aa/src/experimental/collectionTypes.ts) accept a single handle from [`createDataSource` or `useDataSource`](../src/data-source.ts). Arrays use `data`. For [caller-owned storage](data-source.md#storage-you-already-own), supply `getLength`, `getItem` and `getKey`. The factory manages revisions, subscriptions and batching. Existing hand-written sources still fail the [type check](https://github.com/LegendApp/legend-list/blob/2e8813b7815bc877df860f18f6116f1b21c639aa/__tests__/experimental/collection.types.tsx) even if a JavaScript swap works.
 
 A source inventory at Legend Apps `3990de35` found 14 class declarations implementing the old contract, including a test example. This counts declarations, not affected screens. Two production callers illustrate the migration cost.
 
@@ -275,7 +275,7 @@ A viewport probe at `fa589bd51` used the Markdown and source editor classes from
 
 At `031614525` the same probe wrapped both editors with `createDataSource` and forwarded the operations from each storage change to `applyChanges`. Pinning the final block took eight ID reads and one reverse lookup. Deleting a preceding empty block and splitting the active block retained its slot with both Markdown storage modes. The source editor retained its compact runs through an append, a layout invalidation and an insertion, ending with 2,000,001 lines. The probe exercised the real TypeScript classes with simulated native reads. Neither app has switched entries.
 
-The [generated-row test](../__tests__/experimental/DataSource.test.ts) at `d6c839def` uses no backing array. It jumps to row 600,000 and pins the unloaded final row of a million with fewer than 100 key and item reads. A separate Chromium check of the built package used a dense ID array with lazy row contents. It counted 22 combined reads at mount and 44 cumulatively after jumping to row 300,000. The pinned key moved to the correct index after an insertion. Both indexed and array-backed collections showed a 24 px shift after the jump settled and occasional 2 px anchor changes after inserting above the viewport. Track those separately from storage migration.
+The [generated-row test](https://github.com/LegendApp/legend-list/blob/2e8813b7815bc877df860f18f6116f1b21c639aa/__tests__/experimental/DataSource.test.ts) at `d6c839def` uses no backing array. It jumps to row 600,000 and pins the unloaded final row of a million with fewer than 100 key and item reads. A separate Chromium check of the built package used a dense ID array with lazy row contents. It counted 22 combined reads at mount and 44 cumulatively after jumping to row 300,000. The pinned key moved to the correct index after an insertion. Both indexed and array-backed collections showed a 24 px shift after the jump settled and occasional 2 px anchor changes after inserting above the viewport. Track those separately from storage migration.
 
 Repeat these checks when changing each app.
 
@@ -552,7 +552,7 @@ The experimental package passed 58 source-editor tests and 38 Code tests. A sepa
 The [feature inventory](experimental-parity.md) distinguishes a matching API from behavior demonstrated in a running app. Two details affect which changes count as regressions.
 
 - Both references omit `renderScrollComponent` from the direct web TypeScript props in [types.web.ts](../src/types.web.ts). Their implementation still calls it for wrappers that supply a custom scroll host. Restoring that runtime path matters for integrations and does not require a new public web prop.
-- Both references document that `scrollToKey` resolves without scrolling for a missing key. The reference's `unreachable` value is internal. The timing difference matters for delayed data. The rewrite accepts a key inserted in the same batch but settles a missing key on the next commit, so a later unrelated append cannot move the viewport. [Navigation tests](../__tests__/experimental/Navigation.test.tsx) exercise both cases. Consumers waiting for an asynchronous load should issue the request when the item is present.
+- Both references document that `scrollToKey` resolves without scrolling for a missing key. The reference's `unreachable` value is internal. The timing difference matters for delayed data. The rewrite accepts a key inserted in the same batch but settles a missing key on the next commit, so a later unrelated append cannot move the viewport. [Navigation tests](https://github.com/LegendApp/legend-list/blob/2e8813b7815bc877df860f18f6116f1b21c639aa/__tests__/experimental/Navigation.test.tsx) exercise both cases. Consumers waiting for an asynchronous load should issue the request when the item is present.
 
 #### Web integration check
 
@@ -560,7 +560,7 @@ The initial package at `8cb88c8bd` failed to load three web integrations. At `19
 
 #### Instant web end jumps
 
-The instant `scrollToEnd` path used to discard its target at the first commit. ResizeObserver could then report taller rows and leave the viewport 17 pixels short. Waiting for the animated path's timer fixed the landing but held the position through a new append at 75 ms. The final change releases the jump at the commit where all mounted rows have known sizes. The existing timeout remains a fallback. The [control test](../__tests__/experimental/Controls.test.ts) fails on both earlier implementations.
+The instant `scrollToEnd` path used to discard its target at the first commit. ResizeObserver could then report taller rows and leave the viewport 17 pixels short. Waiting for the animated path's timer fixed the landing but held the position through a new append at 75 ms. The final change releases the jump at the commit where all mounted rows have known sizes. The existing timeout remains a fallback. The [control test](https://github.com/LegendApp/legend-list/blob/2e8813b7815bc877df860f18f6116f1b21c639aa/__tests__/experimental/Controls.test.ts) fails on both earlier implementations.
 
 In production Chrome the packaged list reached the exact end on the default host, a custom React Native Web ScrollView, the keyboard wrapper and both Reanimated hosts. All five promises had resolved by the 75 ms sample. On the default and custom ScrollView hosts an immediate 80 px append left the viewport 80 px from the new end, and wheel input during the jump kept the user's position. The same package passed the 35 integration checks.
 
@@ -603,7 +603,7 @@ The feed scans had no gaps over two pixels in 3,204 candidate draws and 2,403 sy
 
 ### 5. Simplification
 
-The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. These historical measurements added `useDataSource` from the separate entry used at the time. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
+The [bundle check](https://github.com/LegendApp/legend-list/blob/2e8813b7815bc877df860f18f6116f1b21c639aa/example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. These historical measurements added `useDataSource` from the separate entry used at the time. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
 
 | Revision | Web | Web + source | Native | Native + source |
 | --- | ---: | ---: | ---: | ---: |
