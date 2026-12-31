@@ -4,7 +4,7 @@ import { takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 
 export function recalculateSettledScroll(ctx: StateContext) {
     const state = ctx.state;
-    if (state.props?.data) {
+    if (state.props?.data || state.props?.dataSource) {
         state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
     }
 
