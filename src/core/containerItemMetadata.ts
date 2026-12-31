@@ -65,6 +65,25 @@ export function resolveContainerItemMetadata(
     return metadata;
 }
 
+const MAX_REMOVED_ITEM_SIZES = 1000;
+
+// Retain recent measurements through filtering, but bound the cache for sliding windows.
+export function pruneRemovedItemSizes(state: InternalState) {
+    const { props, sizes, sizesKnown } = state;
+    const length = props.data.length;
+    if (!length || Math.max(sizes.size, sizesKnown.size) <= length + MAX_REMOVED_ITEM_SIZES) return;
+    const keys = new Set<string>();
+    for (let index = 0; index < length; index++) keys.add(getId(state, index));
+    for (const cache of [sizesKnown, sizes]) {
+        for (const key of cache.keys()) {
+            if (!keys.has(key)) {
+                cache.delete(key);
+                state.fixedItemSizeKeys?.delete(key);
+            }
+        }
+    }
+}
+
 export function invalidateFixedItemSizes(state: InternalState, recheckMeasuredItems = true) {
     for (const key of state.fixedItemSizeKeys ?? []) {
         state.sizesKnown.delete(key);
