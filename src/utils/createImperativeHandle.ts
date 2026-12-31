@@ -174,7 +174,12 @@ export function createImperativeHandle(
         const hasRegion = itemOffset !== undefined || itemLength !== undefined;
         const observed = getObservedScrollOffset(ctx);
         const position = calculateOffsetForIndex(ctx, index) + getStartOffsetAdjustment(ctx) + (itemOffset ?? 0);
-        const size = hasRegion ? (itemLength ?? 0) : (getLayoutSize(ctx, index) ?? 0) - ctx.scrollAxisGap;
+        const layoutSize = hasRegion ? undefined : getLayoutSize(ctx, index);
+        const size = hasRegion
+            ? (itemLength ?? 0)
+            : layoutSize !== undefined
+              ? Math.max(0, layoutSize - ctx.scrollAxisGap)
+              : 0;
         const insetTop = getContentInsetTop(ctx);
         const viewportLength = state.scrollLength - insetTop - getContentInsetEnd(ctx);
         const viewportStart = observed + insetTop + (viewportMargin?.start ?? 0);
