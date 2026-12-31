@@ -1,18 +1,12 @@
 import * as React from "react";
 import { Text } from "react-native";
 
-import { LegendList as IndependentLegendList } from "@/experimental/react-native";
-import { LegendList as OriginalLegendList } from "@/react-native";
+import { LegendList } from "@legendapp/list/react-native";
 import { act } from "./testingLibrary";
 import TestRenderer, { type ReactTestInstance, type ReactTestRenderer } from "./testRenderer";
 
-// Both lists accept the same public props, so shared cases are written against the original's type.
-export type SharedLegendList = typeof OriginalLegendList;
-
-export const listImplementations: Array<{ name: "original" | "independent"; LegendList: SharedLegendList }> = [
-    { LegendList: OriginalLegendList, name: "original" },
-    { LegendList: IndependentLegendList as unknown as SharedLegendList, name: "independent" },
-];
+export type SharedLegendList = typeof LegendList;
+export const listImplementations = [{ LegendList, name: "independent" }] as const;
 
 // The mocked native ScrollView drops refs, so imperative scroll cases render through this recording host.
 export function createRecordingScrollHost() {

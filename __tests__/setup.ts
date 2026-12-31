@@ -1,7 +1,6 @@
 // Global test setup for Legend List tests
 import { afterEach, mock } from "bun:test";
 import { registerReanimatedModuleMock } from "./__mocks__/reanimated";
-import { installLayoutInvariantHarness, resetLayoutInvariantHarness } from "./helpers/layoutInvariantHarness";
 import { cleanupRenders } from "./helpers/testingLibrary";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,24 +42,6 @@ globalThis.cancelAnimationFrame = originalCancelAnimationFrame ?? testCancelAnim
 const nativeModuleOverrides: Array<[string, string]> = [
     ["@/experimental/host", "../src/experimental/host.native.ts"],
     ["@/experimental/window", "../src/experimental/window.native.ts"],
-    ["@/hooks/useOnLayoutSync", "../src/hooks/useOnLayoutSync.native.tsx"],
-    ["@/core/measureContainersInLayoutEffect", "../src/core/measureContainersInLayoutEffect.native.ts"],
-    ["@/components/Containers", "../src/components/Containers.native.tsx"],
-    ["@/components/ListComponentScrollView", "../src/components/ListComponentScrollView.native.tsx"],
-    ["@/components/PositionView", "../src/components/PositionView.native.tsx"],
-    ["@/components/ScrollAdjust", "../src/components/ScrollAdjust.native.tsx"],
-    ["@/platform/Animated", "../src/platform/Animated.native.tsx"],
-    ["@/platform/I18nManager", "../src/platform/I18nManager.native.ts"],
-    ["@/platform/LayoutView", "../src/platform/LayoutView.native.tsx"],
-    ["@/platform/PixelRatio", "../src/platform/PixelRatio.native.ts"],
-    ["@/platform/RefreshControl", "../src/platform/RefreshControl.native.tsx"],
-    ["@/platform/StyleSheet", "../src/platform/StyleSheet.native.tsx"],
-    ["@/platform/ViewComponents", "../src/platform/ViewComponents.native.tsx"],
-    ["@/platform/useStickyScrollHandler", "../src/platform/useStickyScrollHandler.native.ts"],
-    ["@/platform/Platform", "../src/platform/Platform.native.ts"],
-    ["@/platform/getWindowSize", "../src/platform/getWindowSize.native.ts"],
-    ["@/platform/batchedUpdates", "../src/platform/batchedUpdates.native.ts"],
-    ["@/platform/flushSync", "../src/platform/flushSync.native.ts"],
 ];
 
 // Bun's mock.restore() restores spies, but not mock.module() replacements. Snapshot
@@ -86,43 +67,22 @@ export function registerBaseModuleMocks() {
 }
 
 registerBaseModuleMocks();
-installLayoutInvariantHarness();
 const nativeMocks = require("./__mocks__/react-native.ts");
 // Tests switch runtimes in place, while each shipped entry loads just one platform module.
 Object.defineProperty(nativeMocks.Platform, "isWeb", { get: () => nativeMocks.Platform.OS === "web" });
-mock.module("@/platform/Platform", () => ({
-    ...require("../src/platform/Platform.native.ts"),
-    Platform: nativeMocks.Platform,
-}));
 const defaultPlatform = { ...nativeMocks.Platform };
 const defaultI18nManager = { ...nativeMocks.I18nManager };
 baseModuleExports = nativeModuleOverrides.map(([moduleSpecifier]) => [
     moduleSpecifier,
     { ...require(moduleSpecifier) },
 ]);
-for (const moduleSpecifier of [
-    "@/components/ListComponent",
-    "@/components/Container",
-    "@/components/LegendList",
-    "@/components/webScrollUtils",
-    "@/core/ScrollAdjustHandler",
-    "@/core/scrollToIndex",
-    "@/core/checkResetContainers",
-    "@/core/scrollTo",
-    "@/utils/requestAdjust",
-    "@/utils/useRafCoalescer",
-    "@/state/state",
-    "@/hooks/createResizeObserver",
-    "@legendapp/list/react-native",
-    "@legendapp/list/react",
-]) {
+for (const moduleSpecifier of ["@legendapp/list/react-native", "@legendapp/list/react"]) {
     baseModuleExports.push([moduleSpecifier, { ...require(moduleSpecifier) }]);
 }
 
 // Global cleanup between tests to prevent contamination
 afterEach(() => {
     cleanupRenders();
-    resetLayoutInvariantHarness();
 
     for (const handle of pendingAnimationFrames) {
         originalClearTimeout(handle);

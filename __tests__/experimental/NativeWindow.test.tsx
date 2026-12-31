@@ -2,7 +2,6 @@ import * as React from "react";
 import { Platform, Text } from "react-native";
 
 import { useViewability as independentViewability } from "@/experimental/react-native";
-import { useViewability as originalViewability } from "@/react-native";
 import type { LegendListRef, SynchronousScrollControllerProps } from "@/types.react-native";
 import { describe, expect, mock, test } from "bun:test";
 import { listImplementations } from "../helpers/sharedListHarness";
@@ -16,7 +15,7 @@ type Window = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"
 const HEIGHT = 400;
 const ROW = 50;
 const rows = (length: number) => Array.from({ length }, (_, i) => `row${i}`);
-const hooks = { independent: independentViewability, original: originalViewability };
+const hooks = { independent: independentViewability };
 
 function window(currentOffset: number, offset = currentOffset, before = 100, after = 300): Window {
     return { after, before, content: 200 * ROW, currentOffset, offset, speed: 2, viewport: HEIGHT };

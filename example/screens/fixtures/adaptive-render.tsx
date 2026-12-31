@@ -2,11 +2,10 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { type AdaptiveRender, LegendList, useAdaptiveRender } from "@legendapp/list/react-native";
-import {
-    DEFAULT_ADAPTIVE_RENDER_ENTER_VELOCITY,
-    DEFAULT_ADAPTIVE_RENDER_EXIT_DELAY,
-    DEFAULT_ADAPTIVE_RENDER_EXIT_VELOCITY,
-} from "@/core/adaptiveRender";
+
+const DEFAULT_ADAPTIVE_RENDER_ENTER_VELOCITY = 3;
+const DEFAULT_ADAPTIVE_RENDER_EXIT_VELOCITY = 1;
+const DEFAULT_ADAPTIVE_RENDER_EXIT_DELAY = 250;
 
 type FeedItem = {
     accent: string;

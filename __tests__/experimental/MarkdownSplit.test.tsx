@@ -1,10 +1,8 @@
 import * as React from "react";
 import { Platform, Text } from "react-native";
 
-import * as platformScroll from "@/core/doScrollTo";
-import * as nativeScroll from "@/core/doScrollTo.native";
 import type { LegendListRef } from "@/types.base";
-import { beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createRecordingScrollHost, listImplementations, type SharedLegendList } from "../helpers/sharedListHarness";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
@@ -17,10 +15,6 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
     const clock = installFakeClock();
     const os = Platform.OS;
     Object.assign(Platform, { OS: "macos" });
-    // Bun resolves the original list's scroll driver to the web implementation.
-    const prepare = spyOn(platformScroll, "prepareScroll").mockImplementation(nativeScroll.prepareScroll);
-    const driver = spyOn(platformScroll, "doScrollTo").mockImplementation(nativeScroll.doScrollTo);
-    const start = spyOn(platformScroll, "getScrollStart").mockImplementation(nativeScroll.getScrollStart);
     const ref = React.createRef<LegendListRef>();
     const sourceRows = Array.from({ length: 275 }, (_, i) => i);
     const source = sourceFor(sourceRows);
@@ -106,9 +100,6 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
         };
     } finally {
         act(() => tree?.unmount());
-        start.mockRestore();
-        driver.mockRestore();
-        prepare.mockRestore();
         clock.restore();
         Object.assign(Platform, { OS: os });
     }

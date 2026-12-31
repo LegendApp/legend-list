@@ -2,9 +2,8 @@ import type React from "react";
 
 import rawAct from "@testing-library/react-native/build/act";
 import { renderWithAct } from "@testing-library/react-native/build/render-act";
-import { withLayoutInvariants } from "./layoutInvariantHarness";
 
-const act = withLayoutInvariants(rawAct);
+const act = rawAct;
 
 type RenderResult = {
     rerender: (component: React.ReactElement) => void;

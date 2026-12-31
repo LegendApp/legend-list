@@ -3,7 +3,8 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import "../setup";
 
-import { Platform } from "../../src/platform/Platform";
+import { Platform } from "react-native";
+
 import type { OnViewableItemsChangedInfo, ViewToken } from "../../src/types.base";
 import { listImplementations, type SharedLegendList } from "../helpers/sharedListHarness";
 import { act, render } from "../helpers/testingLibrary";

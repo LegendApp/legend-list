@@ -1,11 +1,10 @@
 import React from "react";
 
 import { type AdaptiveRender, LegendList, useAdaptiveRender } from "@legendapp/list/react";
-import {
-    DEFAULT_WEB_ADAPTIVE_RENDER_ENTER_VELOCITY,
-    DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_DELAY,
-    DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_VELOCITY,
-} from "@/core/adaptiveRender";
+
+const DEFAULT_WEB_ADAPTIVE_RENDER_ENTER_VELOCITY = 6;
+const DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_VELOCITY = 3;
+const DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_DELAY = 250;
 
 type FeedItem = {
     accent: string;

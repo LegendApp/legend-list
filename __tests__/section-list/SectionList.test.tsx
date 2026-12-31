@@ -5,7 +5,7 @@ import { render } from "../helpers/testingLibrary";
 
 import "../setup";
 
-import { internal } from "../../src/react-native";
+import { internal } from "@legendapp/list/react-native";
 import { buildSectionListData } from "../../src/section-list/flattenSections";
 import type { SectionListRef } from "../../src/section-list/SectionList";
 

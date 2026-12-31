@@ -1,10 +1,10 @@
-import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
-import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { createDataSource } from "@/data-source";
 import { Geometry } from "@/experimental/Geometry";
 import { isNative } from "@/experimental/host";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
+import { PrefixLayoutStore } from "../reference/PrefixLayoutStore";
+import { RowLayoutStore } from "../reference/RowLayoutStore";
 
 for (const [columns, packed] of [
     [1, false],

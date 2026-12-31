@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
-import type { InternalState } from "../../src/types.internal";
-import { getScrollVelocity } from "../../src/utils/getScrollVelocity";
-import { createMockState } from "../__mocks__/createMockState";
+import { getScrollVelocity, type ScrollSamples } from "../../src/utils/getScrollVelocity";
 
 describe("getScrollVelocity", () => {
-    let mockState: InternalState;
+    let mockState: ScrollSamples;
 
     beforeEach(() => {
-        mockState = createMockState();
+        mockState = { scrollHistory: [] };
     });
 
     describe("basic velocity calculation", () => {

@@ -1,24 +1,14 @@
-import { observeDataSource } from "@/core/DataSourceObserver";
-import { DataSourceAdapter } from "@/core/IndexedData";
 import { createDataSource } from "@/data-source";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import type { DataSourceMutationBatch } from "@/types.base";
 import { expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
 
-test("one batch reaches the existing runtime and the rewrite after the store has changed", () => {
+test("one batch reaches subscribers and the viewport after the store has changed", () => {
     const rows = [0, 1, 2, 3];
     const source = sourceFor(rows);
     const batches: DataSourceMutationBatch[] = [];
-    const stop = observeDataSource(
-        new DataSourceAdapter(source),
-        (batch, reason) => {
-            expect(reason).toBeUndefined();
-            batches.push(batch);
-        },
-        rows.length,
-        0,
-    );
+    const stop = source.subscribe((batch) => batches.push(batch));
     const viewport = new Viewport<number>();
     viewport.update({ height: 200, inputs: { dataSource: source, estimatedItemSize: 10 } });
     const detach = source.subscribe((edit) => viewport.mutate(source, edit));
