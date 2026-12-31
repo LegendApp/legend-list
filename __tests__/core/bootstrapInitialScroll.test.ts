@@ -95,6 +95,26 @@ describe("bootstrapInitialScroll", () => {
         });
     }
 
+    it.each(["ios", "android"] as const)("dispatches the logical origin for a horizontal RTL index on %s", (os) => {
+        Platform.OS = os;
+        const ctx = createMockContext(
+            {},
+            {
+                initialScroll: { index: 0 },
+                initialScrollSession: { kind: "bootstrap", previousDataLength: 3 },
+                positions: [0, 100, 200],
+                props: { data: [0, 1, 2], getFixedItemSize: () => 100, horizontal: true, rtl: true },
+                scrollLength: 100,
+            },
+        );
+        try {
+            startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: { index: 0 } });
+            expect(ctx.state.initialScrollSession?.bootstrap?.scroll).toBe(0);
+        } finally {
+            ctx.state.scheduledWork.dispose();
+        }
+    });
+
     it("leaves offset-only sessions to the offset completion path", () => {
         const ctx = createMockContext(
             {},
