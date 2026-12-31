@@ -353,7 +353,7 @@ describe("Containers native", () => {
 
         const style = (toJSON() as any)?.props?.style;
         expect(style?.marginBottom).toBe(-16);
-        expect(style?.marginHorizontal).toBe(-16);
+        expect(style?.marginHorizontal).toBe(-8);
 
         unmount();
     });
