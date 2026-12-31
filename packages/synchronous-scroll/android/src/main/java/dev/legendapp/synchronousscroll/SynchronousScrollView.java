@@ -31,6 +31,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     private float pace;
     private long frameTime, curveEnded, askedAt;
     private boolean tracked, onCurve, catchingUp;
+    private boolean touching;
     private boolean bypass;
     private boolean paging;
     private int snapInterval;
@@ -56,6 +57,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
 
     @Override
     protected void onDetachedFromWindow() {
+        touching = false;
         detachScrollListener((ReactContext) getContext());
         if (catchingUp || (pending != null && pending.motion() == Motion.FLING)) abortAnimation();
         super.onDetachedFromWindow();
@@ -77,6 +79,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP ||
                 action == MotionEvent.ACTION_CANCEL) {
+            touching = action == MotionEvent.ACTION_DOWN;
             finish(false);
             bypass = false;
         }
@@ -104,6 +107,10 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
         flingStart = scroller.getStartY();
         flingEnd = scroller.getFinalY();
         flingOffset = getScrollY();
+    }
+
+    boolean inMotion() {
+        return touching || followsFling();
     }
 
     private void launch(int y, float velocity, int top) {

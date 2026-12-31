@@ -38,7 +38,9 @@ final class SynchronousScrollController extends View {
         if (this.generation == generation) return;
         resetWindow();
         if (scroll != null) scroll.finish(false);
-        filled = false;
+        // An edit invalidates the old request, but a moving viewport still needs
+        // coverage. Otherwise it can outrun every render of the new generation.
+        if (scroll == null || !scroll.inMotion()) filled = false;
         this.generation = generation;
     }
 
@@ -81,6 +83,7 @@ final class SynchronousScrollController extends View {
     private void detachScroll() {
         if (scroll == null) return;
         scroll.finish(false);
+        filled = false;
         scroll.controller = null;
         scroll = null;
     }

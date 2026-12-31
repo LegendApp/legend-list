@@ -444,25 +444,27 @@ export function finalFixture({
                 <Text style={{ color: "#0b263d", paddingLeft: 10 }}>Row {item.id}</Text>
             </View>
         );
-        setScene(
-            <View collapsable={false} ref={hostRef} style={{ backgroundColor: MAGENTA, height: OH, width: W }}>
-                <List
-                    data={data}
-                    drawDistance={250}
-                    estimatedItemSize={100}
-                    keyExtractor={key}
-                    maintainVisibleContentPosition
-                    onScroll={(e: any) => {
-                        y = e.nativeEvent.contentOffset.y;
-                    }}
-                    recycleItems
-                    ref={ref}
-                    renderItem={renderItem}
-                    style={{ height: OH, width: W }}
-                    synchronous={adapter}
-                />
-            </View>,
-        );
+        const showFeed = (rows: Row[]) =>
+            setScene(
+                <View collapsable={false} ref={hostRef} style={{ backgroundColor: MAGENTA, height: OH, width: W }}>
+                    <List
+                        data={rows}
+                        drawDistance={250}
+                        estimatedItemSize={100}
+                        keyExtractor={key}
+                        maintainVisibleContentPosition
+                        onScroll={(e: any) => {
+                            y = e.nativeEvent.contentOffset.y;
+                        }}
+                        recycleItems
+                        ref={ref}
+                        renderItem={renderItem}
+                        style={{ height: OH, width: W }}
+                        synchronous={adapter}
+                    />
+                </View>,
+            );
+        showFeed(data);
         for (let i = 0; i < 120 && !ref.current?.getNativeScrollRef(); i++) await frame();
         await delay(700);
         const tag = () => findNodeHandle(ref.current.getNativeScrollRef())!;
@@ -571,6 +573,21 @@ export function finalFixture({
                 });
             }
         }
+
+        // Replace the data generation while the native fling still owns the offset.
+        // An append changes no visible indices, so any extra movement must be momentum.
+        ref.current.scrollToOffset({ animated: false, offset: 0 });
+        await delay(500);
+        await probe.observe(tag(), true);
+        viewport.fling(tag(), "flingDuringEdit");
+        for (let i = 0; i < 60 && y < 100; i++) await frame();
+        if (y < 100) throw Error("No motion before feed edit");
+        const atEdit = y;
+        showFeed([...data, { id: N }]);
+        await until(() => y, 8000);
+        const draw = await probe.observe(tag(), false);
+        log({ ...metrics(draw), moved: y - atEdit, stage: "flingDuringEdit" });
+        if (y <= atEdit || !draw.frames || draw.misses) throw Error("Lost momentum or coverage during feed edit");
         setScene(null);
         await frame();
         await frame();
