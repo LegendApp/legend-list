@@ -8,7 +8,7 @@ import type { ContainersProps } from "@/components/Containers";
 import { IsNewArchitecture } from "@/constants-platform";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
-import { useArr$, useListContext } from "@/state/state";
+import { peek$, useArr$, useListContext, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
@@ -123,7 +123,8 @@ export const Containers = typedMemo(function Containers<ItemT>({
     stickyHeaderConfig,
     getRenderedItem,
 }: ContainersProps<ItemT>) {
-    const [numContainersPooled] = useArr$(["numContainersPooled"]);
+    const ctx = useStateContext();
+    const [numContainersPooled] = useArr$(["numContainersPooled", "lastPositionUpdate"]);
 
     const containers: React.ReactNode[] = [];
     for (let i = 0; renderRows && i < numContainersPooled; i++) {
@@ -142,6 +143,15 @@ export const Containers = typedMemo(function Containers<ItemT>({
         );
     }
 
+    // Native accessibility traversal follows child order. Keep the slot keys stable when rows move.
+    const containersInItemOrder = containers
+        .map((container, i) => ({
+            container,
+            index: peek$(ctx, `containerItemIndex${i}`) ?? Number.MAX_SAFE_INTEGER,
+        }))
+        .sort((a, b) => a.index - b.index)
+        .map(({ container }) => container);
+
     return (
         <ContainersLayer
             contentRowGap={contentRowGap}
@@ -150,7 +160,7 @@ export const Containers = typedMemo(function Containers<ItemT>({
             horizontal={horizontal}
             renderRows={renderRows}
         >
-            {containers}
+            {containersInItemOrder}
         </ContainersLayer>
     );
 });
