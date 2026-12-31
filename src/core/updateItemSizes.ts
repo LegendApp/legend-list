@@ -123,8 +123,8 @@ function flushItemSizeUpdates(ctx: StateContext, result: ItemSizeUpdateResult) {
     } else if (result.didMeasureUserScrollAnchorResetItem && state.userScrollAnchorReset?.keys.size === 0) {
         state.userScrollAnchorReset = undefined;
     }
+    if (result.didChange || state.anchoredEndSpacePendingReady) maybeUpdateAnchoredEndSpace(ctx);
     if (result.didChange) {
-        maybeUpdateAnchoredEndSpace(ctx);
         checkThresholds(ctx);
     }
     if (result.shouldMaintainScrollAtEnd && Platform.OS !== "web") {
