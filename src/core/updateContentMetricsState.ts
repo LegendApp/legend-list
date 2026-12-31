@@ -4,10 +4,11 @@ import { peek$, type StateContext, set$ } from "@/state/state";
 
 function getRawContentLength(ctx: StateContext) {
     const { state, values } = ctx;
+    const totalSize = state.pendingTotalSize ?? state.totalSize ?? values.get("totalSize") ?? 0;
     return (
         (values.get("headerSize") || 0) +
         (values.get("footerSize") || 0) +
-        (state.pendingTotalSize ?? state.totalSize ?? values.get("totalSize") ?? 0) +
+        Math.max(0, totalSize - (state.props.data.length ? ctx.scrollAxisGap : 0)) +
         (state.props.stylePaddingTop || 0) +
         (state.props.stylePaddingBottom || 0)
     );
