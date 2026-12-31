@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import {
     materializeFixedLayoutStoreRangeAtOffsets,
     materializeStartSeekPrefix,
+    sampleFixedItemSizes,
 } from "../../src/core/fixedLayoutMaterialization";
 import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
@@ -123,4 +124,22 @@ it("keeps the scalar fallback for unseen types and replaces grid hints with real
     store.setMeasuredSize(0, 160);
     expect(store.getOffset(2)).toBe(160);
     expect(store.getMeasuredCount()).toBe(1);
+});
+
+it("returns 0 from sampleFixedItemSizes when the list is empty", () => {
+    const store = new PrefixLayoutStore(0, 100);
+    const ctx = createMockContext(
+        {},
+        {
+            layout: createListLayout(store),
+            props: {
+                data: [],
+                estimatedItemSize: 100,
+                getFixedItemSize: () => 60,
+            },
+        },
+    );
+
+    expect(sampleFixedItemSizes(ctx)).toBe(0);
+    expect(store.getEstimatedSize()).toBe(100);
 });

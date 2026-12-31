@@ -235,6 +235,7 @@ export function sampleFixedItemSizes(ctx: StateContext) {
     let totalSize = 0;
     let areAllFixed = true;
     const num = Math.min(FIXED_SIZE_SAMPLE_COUNT, getDataLength(state));
+    if (num === 0) return 0;
     for (let i = 0; i < num; i++) {
         let fixedSize: number | undefined;
         if (store && i < store.length) {
