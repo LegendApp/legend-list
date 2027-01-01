@@ -70,6 +70,12 @@ export function measureContainersInLayoutEffect(
                 }
             } else if (view?.measure) {
                 view.measure((_x, _y, width, height) => {
+                    // A list under `display: "none"` measures 0x0. Keep the row's size, but still reveal it:
+                    // onLayout reports the real size once the list is shown, and nothing else reveals it then.
+                    if (width === 0 && height === 0) {
+                        revealMeasuredGeneration(ctx, containerId, itemKey, generation);
+                        return;
+                    }
                     const isCurrentGeneration = (ctx.state.containerItemGenerations[containerId] ?? 0) === generation;
                     if (isCurrentGeneration) {
                         const measurement: ItemSizeMeasurement = {

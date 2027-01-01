@@ -104,6 +104,30 @@ describe("measureContainersInLayoutEffect", () => {
         calculateSpy.mockRestore();
     });
 
+    it("keeps row sizes when a hidden list measures 0x0", () => {
+        const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
+        ctx.state.totalSize = 200;
+        let size = { height: 0, width: 0 };
+        const view = { current: { measure: (callback: any) => callback(0, 0, size.width, size.height) } } as any;
+        ctx.viewRefs.set(0, view);
+        ctx.viewRefs.set(1, view);
+
+        measureContainersInLayoutEffect(ctx);
+
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(100);
+        expect(ctx.state.totalSize).toBe(200);
+        expect(ctx.values.get("containerLayoutReady0")).toBe(true);
+        expect(calculateSpy).not.toHaveBeenCalled();
+
+        // An empty row in a visible list still has a width, so its zero height counts.
+        size = { height: 0, width: 400 };
+        measureContainersInLayoutEffect(ctx, new Set([0]));
+
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(0);
+        expect(ctx.state.totalSize).toBe(100);
+        calculateSpy.mockRestore();
+    });
+
     it("skips per-container reveal bookkeeping when hiding is disabled", () => {
         const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
         let hideItemsUntilMeasuredReads = 0;
