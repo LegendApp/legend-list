@@ -224,6 +224,7 @@ const ReanimatedPositionView = typedMemo(function ReanimatedPositionViewComponen
         layoutTransition ? "isScrollActive" : itemKeySignal,
     ]);
     const prevItemKeyRef = React.useRef<string | undefined>(undefined);
+    const hadItem = prevItemKeyRef.current !== undefined;
     let shouldSkipTransitionForRecycleReuse = false;
 
     if (layoutTransition) {
@@ -241,7 +242,13 @@ const ReanimatedPositionView = typedMemo(function ReanimatedPositionViewComponen
     const previousAdjustment = React.useRef(ctx.state.layoutAdjustmentEpoch);
     const wasAdjusted = previousAdjustment.current !== ctx.state.layoutAdjustmentEpoch;
     previousAdjustment.current = ctx.state.layoutAdjustmentEpoch;
-    const shouldSkipLayoutTransition = wasAdjusted || scrollActiveOrItemKey === true || !!ctx.state.scrollingTo;
+    // A row that leaves or returns to the out of view position must not fly across the list.
+    const previousPosition = React.useRef(positionValue);
+    const isLeavingOrReturning =
+        hadItem && (previousPosition.current === POSITION_OUT_OF_VIEW || positionValue === POSITION_OUT_OF_VIEW);
+    previousPosition.current = positionValue;
+    const shouldSkipLayoutTransition =
+        wasAdjusted || isLeavingOrReturning || scrollActiveOrItemKey === true || !!ctx.state.scrollingTo;
 
     // Layout transitions require positional layout props instead of transform.
     // An unmeasured row stays laid out but invisible when hideItemsUntilMeasured is on,

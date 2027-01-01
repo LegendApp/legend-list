@@ -446,6 +446,36 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
     });
 
+    it("skips layout transitions when a row leaves or returns from the out of view position", async () => {
+        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?item-layout-out-of-view");
+        const transition = { type: "linear" } as any;
+        const render = (position: number) =>
+            renderPositionList(AnimatedLegendList, {
+                containerId: 0,
+                itemKey: "item-a",
+                itemLayoutAnimation: transition,
+                position,
+                recycleItems: true,
+            });
+        let renderer!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            renderer = TestRenderer.create(render(0));
+        });
+        const layoutAfterMoveTo = (position: number) => {
+            act(() => renderer.update(render(position)));
+            const last = reanimatedViewRenders.at(-1);
+            expect(last.style[1]).toEqual({ top: position });
+            return last.layout;
+        };
+
+        expect(layoutAfterMoveTo(40)).toBe(transition);
+        expect(layoutAfterMoveTo(POSITION_OUT_OF_VIEW)).toBeUndefined();
+        expect(layoutAfterMoveTo(40)).toBeUndefined();
+        expect(layoutAfterMoveTo(80)).toBe(transition);
+
+        act(() => renderer.unmount());
+    });
+
     it("uses the reanimated scroll bridge on old architecture so animated contentContainerStyle reaches Reanimated.ScrollView", async () => {
         registerLegendListModuleMock(false);
 
