@@ -1036,7 +1036,7 @@ export function calculateItemsInView(
         state.containerSyncAdjust = canReuseContainerSync ? scrollAdjustPending : undefined;
 
         for (let i = 0; i < numContainers; i++) {
-            if (syncOnlyChanged && !changedContainerIds?.has(i)) continue;
+            if (syncOnlyChanged && !changedContainerIds?.has(i) && !pendingRemovalSet?.has(i)) continue;
             const itemKey = peek$(ctx, `containerItemKey${i}`);
 
             // If it's pending removal, then it's not in view anymore

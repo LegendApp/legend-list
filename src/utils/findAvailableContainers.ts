@@ -46,6 +46,8 @@ export function findAvailableContainers(
     const { data, getItemType } = state.props;
     const hasItemTypes = !!getItemType;
     const shouldAvoidAssignedContainerReuse = state.props.recycleItems && !!state.props.hasItemLayoutAnimationInternal;
+    // Layout transitions are suspended while scrolling, so emptying a row then cannot cut its animation short.
+    const canReleaseAnimatedContainers = shouldAvoidAssignedContainerReuse && !!peek$(ctx, "isScrollActive");
     const pendingRemovalSet = pendingRemoval.length > 0 ? new Set(pendingRemoval) : undefined;
     // Recycling a focused web row would move focus onto another item and force the DOM sort
     // to carry every other row past it, so keep that row mounted while its item exists.
@@ -70,12 +72,13 @@ export function findAvailableContainers(
     }
     const normalCandidates: AvailableContainer[] = [];
     const stickyCandidates: AvailableContainer[] = [];
+    const releasedContainers: number[] = [];
 
     // Pending-removal containers sort first; with recycling enabled, warm normal
     // containers precede empty slots (distance 0) to avoid mounting new row trees. Assigned containers are eligible
     // only outside the buffered range and are ranked farthest-first to avoid stealing
-    // a container that may soon re-enter the viewport. Assigned reuse is disabled while
-    // recycled layout animations may still need the outgoing view. Sticky containers
+    // a container that may soon re-enter the viewport. With recycled layout animations,
+    // assigned containers are released for a later pass instead. Sticky containers
     // never leave their dedicated pool, and active or protected containers are excluded.
     for (let containerIndex = 0; containerIndex < numContainers; containerIndex++) {
         const key = peek$(ctx, `containerItemKey${containerIndex}`);
@@ -100,11 +103,17 @@ export function findAvailableContainers(
                 containerIndex,
                 distance: isPendingRemoval || !state.props.recycleItems ? Number.POSITIVE_INFINITY : 0,
             });
-        } else if (!shouldAvoidAssignedContainerReuse) {
+        } else {
             const index = state.indexByKey.get(key);
             if (index !== undefined && (index < startBuffered || index > endBuffered)) {
-                const distance = index < startBuffered ? startBuffered - index : index - endBuffered;
-                normalCandidates.push({ containerIndex, distance });
+                if (shouldAvoidAssignedContainerReuse) {
+                    if (canReleaseAnimatedContainers) {
+                        releasedContainers.push(containerIndex);
+                    }
+                } else {
+                    const distance = index < startBuffered ? startBuffered - index : index - endBuffered;
+                    normalCandidates.push({ containerIndex, distance });
+                }
             }
         }
     }
@@ -206,6 +215,10 @@ export function findAvailableContainers(
             }
         }
     }
+
+    // Recycled layout-animation containers cannot swap items directly. Empty them in this pass
+    // so a later pass can assign them instead of growing the pool with every scrolled row.
+    pendingRemoval.push(...releasedContainers);
 
     if (IS_DEV) {
         const numContainersPooled = peek$(ctx, "numContainersPooled") ?? Number.POSITIVE_INFINITY;

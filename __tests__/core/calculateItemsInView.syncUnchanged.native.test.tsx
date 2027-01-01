@@ -140,4 +140,33 @@ describe("calculateItemsInView container sync", () => {
         list.result.unmount();
         list.clock.restore();
     });
+
+    describe("with an item layout animation", () => {
+        const animatedProps = {
+            drawDistance: 250,
+            hasItemLayoutAnimationInternal: true,
+            positionComponentInternal: ({ children }: React.PropsWithChildren) => <>{children}</>,
+        };
+
+        it("reuses containers that scroll out of the buffer", async () => {
+            const { ctx, scrollTo } = await renderScrollableList(animatedProps);
+            const pooled = stateModule.peek$(ctx, "numContainersPooled");
+
+            act(() => stateModule.set$(ctx, "isScrollActive", true));
+            for (let offset = 400; offset <= 400 * SIZE; offset += 400) scrollTo(offset);
+            for (let offset = 400 * SIZE; offset >= 0; offset -= 400) scrollTo(offset);
+
+            expect(stateModule.peek$(ctx, "numContainers")).toBeLessThanOrEqual(pooled);
+            expect(stateModule.peek$(ctx, "numContainersPooled")).toBe(pooled);
+        });
+
+        it("keeps rows that leave the buffer while transitions can run", async () => {
+            const { ctx, scrollTo } = await renderScrollableList(animatedProps);
+
+            scrollTo(1000 * SIZE);
+
+            expect(stateModule.peek$(ctx, "isScrollActive")).toBeFalsy();
+            expect(stateModule.peek$(ctx, "containerItemKey0")).toBe("0");
+        });
+    });
 });
