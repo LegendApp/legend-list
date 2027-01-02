@@ -482,6 +482,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 contain: "layout style",
                 willChange: !v.fling && !v.browserMotion ? "transform" : undefined,
                 ...position(base + row.top - origin.current),
+                // A flex column stretches a button row to the list width and lets alignSelf place it, as a View does.
+                ...(!h && { display: "flex", flexDirection: "column" }),
                 ...column,
                 opacity: ready ? undefined : 0,
                 scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,

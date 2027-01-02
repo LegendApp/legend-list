@@ -1756,3 +1756,43 @@ test("web masonry uses two columns through the package entrypoint", () => {
         restore();
     }
 });
+
+test("vertical row wrappers are flex columns so button rows stretch and alignSelf works", () => {
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 400,
+        firstElementChild: mockListContent(),
+        scrollTop: 0,
+    });
+    const restore = installObserver();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={["a", "b"]}
+                    estimatedItemSize={20}
+                    getFixedItemSize={() => 20}
+                    keyExtractor={(item) => item}
+                    recycleItems={false}
+                    renderItem={({ item }) => <button type="button">{item}</button>}
+                />,
+                { createNodeMock: mockNodes(host) },
+            );
+        });
+        const wrappers = tree.root
+            .findAllByType("div")
+            .map((node) => node.props.style as React.CSSProperties | undefined)
+            .filter(
+                (style) => style?.position === "absolute" && style.width === "100%" && style.contain === "layout style",
+            );
+        expect(wrappers.length).toBeGreaterThan(0);
+        for (const style of wrappers) {
+            expect(style?.display).toBe("flex");
+            expect(style?.flexDirection).toBe("column");
+        }
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
